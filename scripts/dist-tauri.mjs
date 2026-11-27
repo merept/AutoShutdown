@@ -30,6 +30,6 @@ if (process.argv.includes('--preview')) {
 }
 
 tauri(['build', ...options])
-copyFileSync(source, `${output}/${productName}_${version}_x64_online-setup.exe`)
+copyFileSync(source, `${output}/${productName}_${version}_x64_setup.exe`)
 tauri(['bundle', ...options, '--config', 'src-tauri/tauri.offline.conf.json'])
-copyFileSync(source, `${output}/${productName}_${version}_x64_offline-setup.exe`)
+copyFileSync(source, `${output}/${productName}_${version}_x64_WebView2_setup.exe`)
