@@ -24,6 +24,11 @@ export function createTauriAPI(): ShutdownAppAPI {
   }
 
   return {
+    updates: {
+      check: () => call('check_for_update'),
+      install: version => call('install_update', { version }),
+      setCheckOnStartup: enabled => call('set_check_for_updates_on_startup', { enabled })
+    },
     async getSnapshot() {
       await Promise.all(subscriptions)
       return call('snapshot')

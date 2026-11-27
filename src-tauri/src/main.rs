@@ -2,6 +2,7 @@
 
 mod frontend;
 mod scheduler;
+mod updates;
 mod windows;
 
 use chrono::{Local, TimeZone};
@@ -14,6 +15,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{
+    image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     webview::NewWindowResponse,
@@ -45,6 +47,7 @@ struct Preferences {
     tray_hint_seen: bool,
     close_behavior: CloseBehavior,
     app_theme: AppTheme,
+    check_for_updates_on_startup: bool,
 }
 
 impl Preferences {
@@ -60,6 +63,7 @@ impl Preferences {
                 .unwrap_or_default(),
             app_theme: serde_json::from_value(value["appTheme"].clone())
                 .unwrap_or_default(),
+            check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
         }
     }
 
@@ -91,6 +95,7 @@ struct Desktop {
     preferences_path: PathBuf,
     tray_status: MenuItem<tauri::Wry>,
     tray_cancel: MenuItem<tauri::Wry>,
+    active_tray_icon: Image<'static>,
 }
 
 #[derive(Clone, Serialize)]
@@ -179,10 +184,40 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         .tray_cancel
         .set_enabled(value.task.status == Status::Running);
     if let Some(tray) = app.tray_by_id("main") {
+        let icon = if value.task.task.is_some() {
+            Some(&desktop.active_tray_icon)
+        } else {
+            app.default_window_icon()
+        };
+        let _ = tray.set_icon(icon.cloned());
         let _ = tray.set_tooltip(Some(format!("AutoShutdown · {text}")));
     }
     let _ = app.emit_to("main", "app:snapshot-changed", &value);
     value
+}
+
+fn with_tray_badge(icon: &Image<'_>) -> Image<'static> {
+    let (width, height) = (icon.width(), icon.height());
+    let mut rgba = icon.rgba().to_vec();
+    let radius = f64::from(width.min(height)) * 0.16;
+    let center_x = f64::from(width) - radius - 1.0;
+    let center_y = radius + 1.0;
+    for y in 0..height {
+        for x in 0..width {
+            let distance = (f64::from(x) + 0.5 - center_x)
+                .hypot(f64::from(y) + 0.5 - center_y);
+            if distance <= radius {
+                let start = ((y * width + x) * 4) as usize;
+                let color = if distance <= radius * 0.72 {
+                    [255, 59, 48, 255]
+                } else {
+                    [255, 255, 255, 255]
+                };
+                rgba[start..start + 4].copy_from_slice(&color);
+            }
+        }
+    }
+    Image::new_owned(rgba, width, height)
 }
 
 #[tauri::command]
@@ -272,6 +307,22 @@ fn set_app_theme(
         state.preferences = preferences;
     }
     Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
+fn set_check_for_updates_on_startup(app: AppHandle, enabled: bool) -> Result<Preferences, String> {
+    let desktop = app.state::<Desktop>();
+    let preferences = {
+        let mut state = desktop.state.lock().unwrap();
+        let preferences = Preferences {
+            check_for_updates_on_startup: enabled,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+        preferences
+    };
+    Ok(preferences)
 }
 
 fn hide_window(app: &AppHandle) -> Result<(), String> {
@@ -402,6 +453,7 @@ fn main() {
             show_window(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle();
             let dev_url = app.config().build.dev_url.clone();
@@ -477,6 +529,7 @@ fn main() {
                 preferences_path,
                 tray_status,
                 tray_cancel,
+                active_tray_icon: with_tray_badge(app.default_window_icon().expect("app icon")),
             });
             let tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().expect("app icon").clone())
@@ -530,6 +583,9 @@ fn main() {
             restore_warning,
             set_close_behavior,
             set_app_theme,
+            set_check_for_updates_on_startup,
+            updates::check_for_update,
+            updates::install_update,
             window_action,
             close_window,
             confirm_exit

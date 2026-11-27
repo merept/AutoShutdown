@@ -1,4 +1,4 @@
-import { Button, Radio, Select } from 'antd'
+import { Button, Checkbox, Radio, Select } from 'antd'
 import type { AppTheme, CloseBehavior, Preferences } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
 
@@ -21,6 +21,12 @@ type SettingsPanelProps = {
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
   onThemeChange: (value: AppTheme) => void
+  updateControls?: {
+    checking: boolean
+    status: string | null
+    onCheck: () => void
+    onStartupChange: (enabled: boolean) => void
+  }
 }
 
 export default function SettingsPanel({
@@ -29,7 +35,8 @@ export default function SettingsPanel({
   closeBehaviorDraft,
   onRestoreWarning,
   onCloseBehaviorChange,
-  onThemeChange
+  onThemeChange,
+  updateControls
 }: SettingsPanelProps) {
   return (
     <section className="mode-panel settings-panel" aria-labelledby="settings-title">
@@ -70,12 +77,29 @@ export default function SettingsPanel({
         </div>
       </div>
       <div className="settings-row">
-        <h2>仅在本机运行</h2>
+        <h2>本机数据</h2>
         <p>设置和关机任务均保留在这台电脑上。</p>
       </div>
       <div className="settings-row">
         <h2>关于</h2>
-        <p>版本 {version}</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="settings-version">版本 {version}</span>
+          {updateControls && (
+            <>
+              <Button size="small" loading={updateControls.checking} onClick={updateControls.onCheck}>
+                检查更新
+              </Button>
+              <Checkbox
+                checked={preferences?.checkForUpdatesOnStartup ?? false}
+                disabled={!preferences || busy}
+                onChange={event => updateControls.onStartupChange(event.target.checked)}
+              >
+                每次启动时检查更新
+              </Checkbox>
+            </>
+          )}
+        </div>
+        {updateControls?.status && <p role="status">{updateControls.status}</p>}
         <p>© {new Date().getFullYear()} {author}</p>
       </div>
     </section>

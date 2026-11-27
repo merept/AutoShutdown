@@ -10,11 +10,22 @@ export type CloseBehavior = 'ask' | 'tray' | 'exit'
 export type AppTheme = 'system' | 'light' | 'dark'
 export type WindowCloseAction = 'request' | 'tray' | 'exit' | 'confirmExit'
 export type WindowCloseResult = 'ask' | 'confirmExit' | 'done'
-export type Preferences = { skipWarning: boolean; trayHintSeen: boolean; closeBehavior: CloseBehavior; appTheme: AppTheme }
+export type Preferences = {
+  skipWarning: boolean
+  trayHintSeen: boolean
+  closeBehavior: CloseBehavior
+  appTheme: AppTheme
+  checkForUpdatesOnStartup?: boolean
+}
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 export interface ShutdownAppAPI {
+  updates?: {
+    check(): Promise<Result<string | null>>
+    install(version: string): Promise<Result<null>>
+    setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
+  }
   getSnapshot(): Promise<Result<AppSnapshot>>
   start(request: ScheduleRequest, skipWarning: boolean): Promise<Result<TaskSnapshot>>
   cancel(): Promise<Result<TaskSnapshot>>

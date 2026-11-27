@@ -1,0 +1,60 @@
+use std::time::Duration;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
+
+use crate::Desktop;
+
+async fn available_update(app: &AppHandle) -> Result<Option<Update>, String> {
+    let updater = app
+        .updater_builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|error| match error {
+            Error::EmptyEndpoints => "此构建未配置签名更新。".into(),
+            error => format!("无法初始化更新：{error}"),
+        })?;
+    match updater.check().await {
+        Ok(update) => Ok(update),
+        Err(Error::ReleaseNotFound) => Err("暂未发布可用的更新清单。".into()),
+        Err(error) => Err(format!("检查更新失败：{error}")),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(available_update(&app).await?.map(|update| update.version))
+}
+
+#[tauri::command]
+pub(crate) async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    let update = available_update(&app)
+        .await?
+        .filter(|update| update.version == version)
+        .ok_or("可用版本已变化，请重新检查更新。")?;
+    let desktop = app.state::<Desktop>();
+    {
+        let state = desktop.state.lock().unwrap();
+        if state.scheduler.is_active() || state.quitting {
+            return Err("请在关机任务结束后再安装更新。".into());
+        }
+    }
+    let mut update = update;
+    update.timeout = Some(Duration::from_secs(300));
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|error| format!("下载或验证更新失败：{error}"))?;
+
+    {
+        // Installation exits the process on Windows. Reserve the idle state to
+        // prevent a task from starting between this check and launching the installer.
+        let mut state = desktop.state.lock().unwrap();
+        if state.scheduler.is_active() || state.quitting {
+            return Err("请在关机任务结束后再安装更新。".into());
+        }
+        state.quitting = true;
+    }
+    let result = update.install(bytes);
+    desktop.state.lock().unwrap().quitting = false;
+    result.map_err(|error| format!("安装更新失败：{error}"))
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, ConfigProvider, theme } from 'antd'
+import { Alert, ConfigProvider, Modal, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
 import type { AppSnapshot, CloseBehavior, Preferences, Result, ScheduleRequest, TaskSnapshot, WindowCloseAction } from '../../shared/contracts'
@@ -40,6 +40,41 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
+  const updates = window.shutdownApp?.updates
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [installError, setInstallError] = useState<string | null>(null)
+  const startupCheckHandled = useRef(false)
+
+  const checkForUpdate = useCallback(async (manual: boolean) => {
+    if (!updates) return
+    setCheckingUpdate(true)
+    if (manual) setUpdateStatus(null)
+    try {
+      const result = await updates.check()
+      if (!result.ok) {
+        if (manual) setUpdateStatus(result.error)
+      } else if (result.value) {
+        setInstallError(null)
+        setAvailableVersion(result.value)
+      } else if (manual) {
+        setUpdateStatus('当前已是最新版本。')
+      }
+    } catch {
+      if (manual) setUpdateStatus('检查更新失败，请稍后重试。')
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }, [updates])
+
+  const startupCheck = snapshot?.preferences
+  useEffect(() => {
+    if (!startupCheck || startupCheckHandled.current) return
+    startupCheckHandled.current = true
+    if (startupCheck.checkForUpdatesOnStartup) void checkForUpdate(false)
+  }, [startupCheck, checkForUpdate])
 
   const requestWindowClose = useCallback(async (action: WindowCloseAction, remember = false) => {
     if (closeInFlight.current) return
@@ -130,6 +165,21 @@ export default function App() {
   const selectedTheme = snapshot?.preferences.appTheme ?? 'system'
   const dark = selectedTheme === 'system' ? systemDark : selectedTheme === 'dark'
 
+  async function installUpdate() {
+    if (!updates || !availableVersion || taskActive || installingUpdate) return
+    setInstallingUpdate(true)
+    setInstallError(null)
+    try {
+      const result = await updates.install(availableVersion)
+      if (result.ok) setAvailableVersion(null)
+      else setInstallError(result.error)
+    } catch {
+      setInstallError('安装更新失败，请稍后重试。')
+    } finally {
+      setInstallingUpdate(false)
+    }
+  }
+
   return (
     <ConfigProvider
       locale={zhCN}
@@ -175,6 +225,12 @@ export default function App() {
                   onRestoreWarning={() => void perform(() => window.shutdownApp.restoreWarning(), setPreferences)}
                   onCloseBehaviorChange={changeCloseBehavior}
                   onThemeChange={value => void perform(() => window.shutdownApp.setAppTheme(value), setPreferences)}
+                  updateControls={updates && {
+                    checking: checkingUpdate,
+                    status: updateStatus,
+                    onCheck: () => void checkForUpdate(true),
+                    onStartupChange: enabled => void perform(() => updates.setCheckOnStartup(enabled), setPreferences)
+                  }}
                 />
               ) : (
                 <SchedulePanel
@@ -220,6 +276,23 @@ export default function App() {
           onRememberCloseChange={setRememberClose}
           onWindowClose={(action, remember) => void requestWindowClose(action, remember)}
         />
+        <Modal
+          title={`发现新版本 ${availableVersion ?? ''}`}
+          open={availableVersion !== null}
+          okText="下载并安装"
+          cancelText="稍后"
+          confirmLoading={installingUpdate}
+          okButtonProps={{ disabled: taskActive || snapshot === null }}
+          cancelButtonProps={{ disabled: installingUpdate }}
+          closable={!installingUpdate}
+          keyboard={!installingUpdate}
+          mask={{ closable: !installingUpdate }}
+          onCancel={() => { if (!installingUpdate) setAvailableVersion(null) }}
+          onOk={() => void installUpdate()}
+        >
+          <p>{taskActive ? '请在关机任务结束后再安装更新。' : '安装时 AutoShutdown 会退出，更新完成后会重新打开。'}</p>
+          {installError && <Alert type="error" showIcon title={installError} />}
+        </Modal>
       </div>
     </ConfigProvider>
   )

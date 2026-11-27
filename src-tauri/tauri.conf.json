@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "AutoShutdown",
   "mainBinaryName": "AutoShutdown",
-  "version": "1.0.0",
+  "version": "../package.json",
   "identifier": "com.merept.autoshutdown",
   "build": {
     "beforeDevCommand": "npm run dev:renderer",
@@ -28,6 +28,11 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; object-src 'none'; frame-src 'none'; base-uri 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": ""
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
@@ -35,7 +40,13 @@
     "publisher": "MerePT",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "both", "languages": ["SimpChinese"] }
+      "nsis": {
+        "installMode": "both",
+        "languages": ["SimpChinese"],
+        "installerIcon": "../resources/icon.ico",
+        "uninstallerIcon": "../resources/icon.ico",
+        "installerHooks": "installer-hooks.nsh"
+      }
     }
   }
 }

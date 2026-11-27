@@ -16,6 +16,9 @@
 }
 .settings-row p {
   margin: 5px 0 0;
+}
+.settings-row p,
+.settings-version {
   color: var(--muted-text);
   font-size: 13px;
 }
