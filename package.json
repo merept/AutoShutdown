@@ -1,6 +1,6 @@
 {
   "name": "auto-shutdown",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Windows 自动关机工具",
   "author": "MerePT",
   "private": true,
@@ -8,6 +8,12 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "dev:tauri": "node scripts/dev-tauri.mjs",
+    "dev:renderer": "vite",
+    "build:renderer": "vite build",
+    "dist:tauri": "node scripts/dist-tauri.mjs",
+    "preview:tauri": "node scripts/dist-tauri.mjs --preview",
+    "test:tauri": "node tests/tauri-smoke.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "npm run typecheck && electron-vite build",
@@ -18,6 +24,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
+    "@tauri-apps/api": "^2.12.5",
     "antd": "^6.6.8",
     "dayjs": "^1.11.23",
     "react": "^19.3.1",
@@ -26,6 +33,7 @@
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@tailwindcss/vite": "^4.3.3",
+    "@tauri-apps/cli": "^2.12.6",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",

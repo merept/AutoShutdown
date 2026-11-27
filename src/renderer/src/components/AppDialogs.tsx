@@ -1,0 +1,108 @@
+import { Alert, Button, Checkbox, Modal } from 'antd'
+import type { WindowCloseAction } from '../../../shared/contracts'
+
+type AppDialogsProps = {
+  warningOpen: boolean
+  skip: boolean
+  exit: boolean
+  closePrompt: 'ask' | 'confirmExit' | null
+  rememberClose: boolean
+  busy: boolean
+  closing: boolean
+  executing: boolean
+  error: string | null
+  onSkipChange: (value: boolean) => void
+  onWarningCancel: () => void
+  onWarningConfirm: () => void
+  onExitCancel: () => void
+  onExitConfirm: () => void
+  onClosePromptCancel: () => void
+  onRememberCloseChange: (value: boolean) => void
+  onWindowClose: (action: WindowCloseAction, remember: boolean) => void
+}
+
+export default function AppDialogs({
+  warningOpen, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
+  onSkipChange, onWarningCancel, onWarningConfirm, onExitCancel, onExitConfirm,
+  onClosePromptCancel, onRememberCloseChange, onWindowClose
+}: AppDialogsProps) {
+  const confirmExit = closePrompt === 'confirmExit'
+  const remember = closePrompt === 'ask' && rememberClose
+  const closeMessage = confirmExit
+    ? executing
+      ? '关机请求已提交给 Windows，软件无法撤销该请求。'
+      : '退出“自动关机”会结束当前关机任务。最小化到托盘可让任务继续运行。'
+    : '请选择最小化到托盘或退出“自动关机”。'
+
+  return (
+    <>
+      <Modal
+        title="强制关机提醒"
+        open={warningOpen}
+        okText="确认并开始"
+        cancelText="返回修改"
+        confirmLoading={busy}
+        closable={!busy}
+        mask={{ closable: !busy }}
+        keyboard={!busy}
+        cancelButtonProps={{ disabled: busy }}
+        onCancel={onWarningCancel}
+        onOk={onWarningConfirm}
+      >
+        <p className="leading-7">到达设定时间后，电脑将强制关闭，未保存的文档及其他内容可能丢失，请提前保存。</p>
+        {error && <Alert type="error" showIcon title={error} className="mb-3" />}
+        <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>
+          不再提示
+        </Checkbox>
+      </Modal>
+      <Modal
+        title="退出软件"
+        open={exit}
+        okText="取消任务并退出"
+        cancelText="继续运行"
+        confirmLoading={busy}
+        cancelButtonProps={{ disabled: busy }}
+        closable={!busy}
+        mask={{ closable: !busy }}
+        keyboard={!busy}
+        onCancel={onExitCancel}
+        onOk={onExitConfirm}
+      >
+        <p>退出将取消当前关机任务，确定退出软件吗？</p>
+        {error && <Alert type="error" title={error} showIcon />}
+      </Modal>
+      <Modal
+        title={confirmExit ? '结束关机任务？' : '关闭窗口'}
+        open={closePrompt !== null}
+        closable={!closing}
+        keyboard={!closing}
+        mask={{ closable: !closing }}
+        onCancel={onClosePromptCancel}
+        footer={(
+          <>
+            <Button disabled={closing} onClick={() => onWindowClose('tray', remember)}>
+              最小化到托盘
+            </Button>
+            <Button
+              danger={confirmExit}
+              type="primary"
+              loading={closing}
+              autoInsertSpace={false}
+              onClick={() => onWindowClose(confirmExit ? 'confirmExit' : 'exit', remember)}
+            >
+              退出
+            </Button>
+          </>
+        )}
+      >
+        <p>{closeMessage}</p>
+        {closePrompt === 'ask' && (
+          <Checkbox disabled={closing} checked={rememberClose} onChange={event => onRememberCloseChange(event.target.checked)}>
+            不再提示
+          </Checkbox>
+        )}
+        {error && <Alert type="error" title={error} showIcon />}
+      </Modal>
+    </>
+  )
+}

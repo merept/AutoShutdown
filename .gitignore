@@ -6,3 +6,5 @@ coverage/
 .idea/
 *.log
 *.tsbuildinfo
+src-tauri/target/
+src-tauri/gen/

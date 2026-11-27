@@ -6,7 +6,11 @@ export type TaskSnapshot = {
   task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number }
   message: string | null
 }
-export type Preferences = { skipWarning: boolean; trayHintSeen: boolean }
+export type CloseBehavior = 'ask' | 'tray' | 'exit'
+export type AppTheme = 'system' | 'light' | 'dark'
+export type WindowCloseAction = 'request' | 'tray' | 'exit' | 'confirmExit'
+export type WindowCloseResult = 'ask' | 'confirmExit' | 'done'
+export type Preferences = { skipWarning: boolean; trayHintSeen: boolean; closeBehavior: CloseBehavior; appTheme: AppTheme }
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -15,8 +19,12 @@ export interface ShutdownAppAPI {
   start(request: ScheduleRequest, skipWarning: boolean): Promise<Result<TaskSnapshot>>
   cancel(): Promise<Result<TaskSnapshot>>
   restoreWarning(): Promise<Result<Preferences>>
-  windowAction(action: 'minimize' | 'toggleMaximize' | 'hide'): Promise<Result<WindowState>>
+  setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>
+  setAppTheme(theme: AppTheme): Promise<Result<Preferences>>
+  windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<WindowState>>
+  closeWindow(action: WindowCloseAction): Promise<Result<WindowCloseResult>>
   confirmExit(): Promise<Result<null>>
   onSnapshot(listener: (value: AppSnapshot) => void): () => void
   onExitRequested(listener: () => void): () => void
+  onWindowCloseRequested(listener: () => void): () => void
 }

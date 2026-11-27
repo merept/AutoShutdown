@@ -1,0 +1,33 @@
+.time-input.ant-input-number {
+  width: 100%;
+}
+.time-card {
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card-background);
+  box-shadow: 0 2px 8px var(--card-shadow);
+}
+.time-card:focus-within {
+  border-color: var(--card-focus-border);
+  background: var(--card-focus-background);
+  box-shadow: 0 2px 8px var(--card-shadow);
+}
+.time-card :is(.ant-input-number, .ant-input-number-input, .ant-picker, .ant-picker-input > input):is(:focus, :focus-within) {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.time-input .ant-input-number-input {
+  height: 58px;
+  text-align: center;
+  font-size: 30px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.time-card .time-input .ant-input-number-action {
+  border-inline-start: 0;
+}
+.countdown {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}

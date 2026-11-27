@@ -1,0 +1,56 @@
+:root {
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button, input {
+  font: inherit;
+}
+
+.app-layout {
+  display: grid;
+  grid-template-columns: clamp(136px, 22vw, 184px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.app-main {
+  min-width: 0;
+  overflow: auto;
+  background: var(--main-background) padding-box;
+  border: 1px solid var(--divider);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: 12px;
+}
+.main-content {
+  min-height: 100%;
+  padding: 28px clamp(20px, 4vw, 36px) 22px;
+}
+.main-content > .ant-alert {
+  margin-bottom: 20px;
+}
+
+.mode-panel {
+  animation: show-mode 200ms ease-out;
+}
+@keyframes show-mode {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

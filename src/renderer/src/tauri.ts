@@ -1,0 +1,43 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { AppSnapshot, Result, ShutdownAppAPI } from '../../shared/contracts'
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<Result<T>> {
+  try {
+    return { ok: true, value: await invoke<T>(command, args) }
+  } catch (error) {
+    return { ok: false, error: typeof error === 'string' ? error : '操作失败，请重试' }
+  }
+}
+
+export function createTauriAPI(): ShutdownAppAPI {
+  const subscriptions = new Set<Promise<unknown>>()
+
+  function subscribe<T>(event: string, listener: (payload: T) => void) {
+    const registration = listen<T>(event, ({ payload }) => listener(payload))
+    subscriptions.add(registration)
+    void registration.then(() => subscriptions.delete(registration), () => {})
+    return () => {
+      subscriptions.delete(registration)
+      void registration.then(dispose => dispose(), () => {})
+    }
+  }
+
+  return {
+    async getSnapshot() {
+      await Promise.all(subscriptions)
+      return call('snapshot')
+    },
+    start: (request, skipWarning) => call('start', { request, skipWarning }),
+    cancel: () => call('cancel'),
+    restoreWarning: () => call('restore_warning'),
+    setCloseBehavior: behavior => call('set_close_behavior', { behavior }),
+    setAppTheme: theme => call('set_app_theme', { theme }),
+    windowAction: action => call('window_action', { action }),
+    closeWindow: action => call('close_window', { action }),
+    confirmExit: () => call('confirm_exit'),
+    onSnapshot: listener => subscribe<AppSnapshot>('app:snapshot-changed', listener),
+    onExitRequested: listener => subscribe<null>('app:exit-requested', listener),
+    onWindowCloseRequested: listener => subscribe<null>('app:window-close-requested', listener)
+  }
+}

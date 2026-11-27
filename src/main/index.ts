@@ -3,9 +3,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createScheduler } from './scheduler'
 import { createShutdownExecutor } from './shutdown'
-import { createPreferenceStore } from './preferences'
+import { createPreferenceStore, defaultPreferences, isAppTheme, isCloseBehavior } from './preferences'
 import { createStartHandler, isTrustedSender } from './ipc'
-import type { AppSnapshot, Preferences } from '../shared/contracts'
+import type { AppSnapshot, WindowCloseResult } from '../shared/contracts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 let win: BrowserWindow
@@ -13,7 +13,8 @@ let tray: Tray | undefined
 let quitting = false
 let hiddenOnce = false
 let exitPending = false
-let prefs: Preferences = { skipWarning: false, trayHintSeen: false }
+let pendingWindowExit: string | undefined
+let prefs = { ...defaultPreferences }
 const store = createPreferenceStore(join(app.getPath('userData'), 'preferences.json'))
 const rendererFile = join(here, '../renderer/index.html')
 const pageURL = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
@@ -50,13 +51,35 @@ function updateTray() {
   ]))
 }
 function hideWindow() {
-  if (!tray) { dialog.showErrorBox('无法隐藏窗口', '系统托盘不可用，窗口将保持打开。'); return }
+  if (!tray) throw new Error('系统托盘不可用，窗口将保持打开。')
   win.hide()
   if (!prefs.trayHintSeen && !hiddenOnce) {
     hiddenOnce = true
     new Notification({ title: 'AutoShutdown 仍在运行', body: '关机任务会继续运行，双击托盘图标可打开窗口。', icon }).show()
     void store.update({ trayHintSeen: true }).then(value => { prefs = value; publish() }).catch(console.error)
   }
+}
+
+function closeWindow(action: unknown): WindowCloseResult {
+  const choice = action === 'request' ? prefs.closeBehavior : action
+  if (choice === 'ask' && action === 'request') return 'ask'
+  if (choice === 'tray') { pendingWindowExit = undefined; hideWindow(); return 'done' }
+  if (choice !== 'exit' && choice !== 'confirmExit') throw new Error('关闭窗口选项无效')
+  const { status, task } = scheduler.snapshot()
+  if ((status === 'running' || status === 'executing') && task) {
+    if (choice !== 'confirmExit' || pendingWindowExit !== task.id) {
+      pendingWindowExit = task.id
+      return 'confirmExit'
+    }
+    if (status === 'executing') throw new Error('已提交关机请求，无法再取消。')
+    scheduler.cancel()
+  }
+  if (choice === 'confirmExit' && !pendingWindowExit) throw new Error('没有待确认的关闭请求')
+  pendingWindowExit = undefined
+  quitting = true
+  scheduler.dispose()
+  setImmediate(quit)
+  return 'done'
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -79,7 +102,7 @@ else {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event, url) => { if (url !== pageURL) event.preventDefault() })
     win.once('ready-to-show', () => win.show())
-    win.on('close', event => { if (!quitting) { event.preventDefault(); hideWindow() } })
+    win.on('close', event => { if (!quitting) { event.preventDefault(); win.webContents.send('app:window-close-requested') } })
     win.on('maximize', publish); win.on('unmaximize', publish)
     try { tray = new Tray(icon); tray.on('double-click', showWindow); updateTray() }
     catch (error) { dialog.showErrorBox('托盘创建失败', String(error)) }
@@ -99,10 +122,18 @@ else {
     handle('task:start', start)
     handle('task:cancel', () => scheduler.cancel())
     handle('preferences:restore-warning', async () => { prefs = await store.update({ skipWarning: false }); publish(); return prefs })
+    handle('preferences:close-behavior', async behavior => {
+      if (!isCloseBehavior(behavior)) throw new Error('关闭窗口选项无效')
+      prefs = await store.update({ closeBehavior: behavior }); publish(); return prefs
+    })
+    handle('preferences:app-theme', async theme => {
+      if (!isAppTheme(theme)) throw new Error('应用主题选项无效')
+      prefs = await store.update({ appTheme: theme }); publish(); return prefs
+    })
+    handle('window:close', closeWindow)
     handle('window:action', action => {
       if (action === 'minimize') win.minimize()
       else if (action === 'toggleMaximize') win.isMaximized() ? win.unmaximize() : win.maximize()
-      else if (action === 'hide') hideWindow()
       else throw new Error('窗口操作无效')
       return { maximized: win.isMaximized() }
     })

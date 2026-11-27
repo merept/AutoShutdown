@@ -1,0 +1,11 @@
+{
+  "identifier": "main",
+  "description": "AutoShutdown 本地窗口的事件订阅和标题栏拖动",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

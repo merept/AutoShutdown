@@ -1,0 +1,31 @@
+.settings-panel h1 {
+  margin: 0 0 8px;
+  font-size: 23px;
+  font-weight: 650;
+}
+.settings-row {
+  padding: 17px 0;
+}
+.settings-row + .settings-row {
+  border-top: 1px solid var(--divider);
+}
+.settings-row h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-row p {
+  margin: 5px 0 0;
+  color: var(--muted-text);
+  font-size: 13px;
+}
+.settings-options {
+  margin-top: 12px;
+}
+.theme-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.theme-select {
+  width: 144px;
+}

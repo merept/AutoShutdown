@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './setup'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../src/renderer/src/App'
 import type { AppSnapshot, ShutdownAppAPI } from '../src/shared/contracts'
@@ -9,17 +9,84 @@ let api: ShutdownAppAPI
 let value: AppSnapshot
 let exitListener: () => void
 beforeEach(() => {
-  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false }, window: { maximized: false } }
+  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system' }, window: { maximized: false } }
   api = {
     getSnapshot: vi.fn(async () => ({ ok: true as const, value })),
     start: vi.fn(async () => ({ ok: true as const, value: value.task })),
     cancel: vi.fn(async () => ({ ok: true as const, value: value.task })),
     restoreWarning: vi.fn(async () => ({ ok: true as const, value: { ...value.preferences, skipWarning: false } })),
+    setCloseBehavior: vi.fn(async behavior => ({ ok: true as const, value: { ...value.preferences, closeBehavior: behavior } })),
+    setAppTheme: vi.fn(async theme => ({ ok: true as const, value: { ...value.preferences, appTheme: theme } })),
     windowAction: vi.fn(async () => ({ ok: true as const, value: { maximized: false } })),
+    closeWindow: vi.fn<ShutdownAppAPI['closeWindow']>(async action => ({ ok: true, value: action === 'request' ? 'ask' : action === 'exit' ? 'confirmExit' : 'done' })),
     confirmExit: vi.fn(async () => ({ ok: true as const, value: null })),
-    onSnapshot: vi.fn(() => vi.fn()), onExitRequested: vi.fn(cb => { exitListener = cb; return vi.fn() })
+    onSnapshot: vi.fn(() => vi.fn()), onExitRequested: vi.fn(cb => { exitListener = cb; return vi.fn() }),
+    onWindowCloseRequested: vi.fn(() => vi.fn())
   }
   window.shutdownApp = api
+})
+it('侧栏切换关机模式并保留倒计时输入', async () => {
+  const user = userEvent.setup(); render(<App />)
+  expect(screen.getByRole('banner')).toHaveTextContent('自动关机')
+  const sidebar = within(screen.getByRole('complementary', { name: '侧栏' }))
+  await user.click(sidebar.getByRole('button', { name: '设置' }))
+  expect(screen.getByText('仅在本机运行')).toBeVisible()
+  expect(screen.getByRole('button', { name: '恢复关机提醒' })).toBeDisabled()
+  expect(screen.getByRole('radio', { name: '每次都询问' })).toBeChecked()
+  await user.click(screen.getByRole('radio', { name: '最小化到托盘' }))
+  expect(api.setCloseBehavior).toHaveBeenCalledWith('tray')
+  await user.click(sidebar.getByRole('button', { name: '倒计时关机' }))
+  const countdown = screen.getByRole('button', { name: '倒计时关机' })
+  const datetime = screen.getByRole('button', { name: '定时关机' })
+  expect(countdown).toHaveAttribute('aria-pressed', 'true')
+  const hours = await screen.findByRole('spinbutton', { name: '小时' })
+  await user.clear(hours)
+  await user.type(hours, '2')
+  await user.click(datetime)
+  expect(datetime).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('textbox', { name: '关机日期和时间' })).toBeVisible()
+  await user.click(countdown)
+  expect(screen.getByRole('spinbutton', { name: '小时' })).toHaveValue('2')
+})
+it('关闭询问中的直接关闭可触发二次确认并改选托盘', async () => {
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', targetAt: Date.now() + 60000 }, message: null }
+  const user = userEvent.setup(); render(<App />)
+  await user.click(screen.getByRole('button', { name: '关闭窗口' }))
+  const prompt = within(await screen.findByRole('dialog', { name: '关闭窗口' }))
+  await user.click(prompt.getByRole('button', { name: '退出' }))
+  const confirmation = within(await screen.findByRole('dialog', { name: '结束关机任务？' }))
+  expect(confirmation.getByText(/退出“自动关机”会结束当前关机任务/)).toBeInTheDocument()
+  await user.click(confirmation.getByRole('button', { name: '最小化到托盘' }))
+  expect(api.closeWindow).toHaveBeenLastCalledWith('tray')
+  expect(api.setCloseBehavior).not.toHaveBeenCalled()
+})
+it.each([['最小化到托盘', 'tray'], ['退出', 'exit']] as const)('询问时勾选不再提示会记住%s', async (label, action) => {
+  const user = userEvent.setup(); render(<App />)
+  await user.click(screen.getByRole('button', { name: '关闭窗口' }))
+  const prompt = within(await screen.findByRole('dialog', { name: '关闭窗口' }))
+  await user.click(prompt.getByRole('checkbox', { name: '不再提示' }))
+  await user.click(prompt.getByRole('button', { name: label }))
+  expect(api.setCloseBehavior).toHaveBeenCalledOnce()
+  expect(api.setCloseBehavior).toHaveBeenCalledWith(action)
+  expect(api.closeWindow).toHaveBeenLastCalledWith(action)
+  expect(vi.mocked(api.setCloseBehavior).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.closeWindow).mock.invocationCallOrder[1])
+})
+it('保存关闭设置时选项保持可用，最后一次选择生效', async () => {
+  let finishFirstSave!: (result: Awaited<ReturnType<ShutdownAppAPI['setCloseBehavior']>>) => void
+  vi.mocked(api.setCloseBehavior).mockImplementationOnce(() => new Promise(resolve => { finishFirstSave = resolve }))
+  const user = userEvent.setup(); render(<App />)
+  await user.click(await screen.findByRole('button', { name: '设置' }))
+  const tray = screen.getByRole('radio', { name: '最小化到托盘' })
+  const ask = screen.getByRole('radio', { name: '每次都询问' })
+  await waitFor(() => expect(tray).toBeEnabled())
+  await user.click(tray)
+  expect(tray).toBeEnabled()
+  expect(tray).toBeChecked()
+  await user.click(ask)
+  expect(ask).toBeChecked()
+  finishFirstSave({ ok: true, value: { ...value.preferences, closeBehavior: 'tray' } })
+  await waitFor(() => expect(api.setCloseBehavior).toHaveBeenLastCalledWith('ask'))
+  expect(ask).toBeChecked()
 })
 it('返回修改不启动，确认时传递不再提示', async () => {
   const user = userEvent.setup(); render(<App />)
@@ -37,6 +104,7 @@ it('已关闭提醒时直接提交，仍可恢复提醒', async () => {
   await user.click(await screen.findByRole('button', { name: '开始关机任务' }))
   expect(api.start).toHaveBeenCalled()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '设置' }))
   await user.click(screen.getByRole('button', { name: '恢复关机提醒' }))
   await waitFor(() => expect(api.restoreWarning).toHaveBeenCalled())
 })
