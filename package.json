@@ -5,9 +5,7 @@
   "author": "MerePT",
   "private": true,
   "type": "module",
-  "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
     "dev:tauri": "node scripts/dev-tauri.mjs",
     "dev:renderer": "vite",
     "build:renderer": "vite build",
@@ -15,12 +13,7 @@
     "preview:tauri": "node scripts/dist-tauri.mjs --preview",
     "test:tauri": "node tests/tauri-smoke.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "build": "npm run typecheck && electron-vite build",
-    "pack:win": "npm run build && electron-builder --win --x64 --dir",
-    "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "test:electron": "node tests/electron-smoke.mjs",
-    "test:packaged": "node tests/electron-smoke.mjs --packaged"
+    "test": "vitest run"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
@@ -41,9 +34,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "electron": "^45.1.0",
-    "electron-builder": "^26.18.0",
-    "electron-vite": "^6.0.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",

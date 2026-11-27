@@ -9,8 +9,13 @@ let api: ShutdownAppAPI
 let value: AppSnapshot
 let exitListener: () => void
 beforeEach(() => {
-  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system' }, window: { maximized: false } }
+  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', checkForUpdatesOnStartup: false }, window: { maximized: false } }
   api = {
+    updates: {
+      check: vi.fn(async () => ({ ok: true as const, value: null })),
+      install: vi.fn(async () => ({ ok: true as const, value: null })),
+      setCheckOnStartup: vi.fn(async enabled => ({ ok: true as const, value: { ...value.preferences, checkForUpdatesOnStartup: enabled } }))
+    },
     getSnapshot: vi.fn(async () => ({ ok: true as const, value })),
     start: vi.fn(async () => ({ ok: true as const, value: value.task })),
     cancel: vi.fn(async () => ({ ok: true as const, value: value.task })),
@@ -30,7 +35,7 @@ it('侧栏切换关机模式并保留倒计时输入', async () => {
   expect(screen.getByRole('banner')).toHaveTextContent('自动关机')
   const sidebar = within(screen.getByRole('complementary', { name: '侧栏' }))
   await user.click(sidebar.getByRole('button', { name: '设置' }))
-  expect(screen.getByText('仅在本机运行')).toBeVisible()
+  expect(screen.getByRole('heading', { name: '本机数据' })).toBeVisible()
   expect(screen.getByRole('button', { name: '恢复关机提醒' })).toBeDisabled()
   expect(screen.getByRole('radio', { name: '每次都询问' })).toBeChecked()
   await user.click(screen.getByRole('radio', { name: '最小化到托盘' }))

@@ -15,13 +15,13 @@ export type Preferences = {
   trayHintSeen: boolean
   closeBehavior: CloseBehavior
   appTheme: AppTheme
-  checkForUpdatesOnStartup?: boolean
+  checkForUpdatesOnStartup: boolean
 }
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 export interface ShutdownAppAPI {
-  updates?: {
+  updates: {
     check(): Promise<Result<string | null>>
     install(version: string): Promise<Result<null>>
     setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
