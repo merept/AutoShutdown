@@ -17,13 +17,15 @@ export type Preferences = {
   appTheme: AppTheme
   checkForUpdatesOnStartup: boolean
   countdownHistory?: number[]
+  datetimeHistory?: number[]
+  countdownDraft?: [number, number, number]
   countdownPresets?: number[]
   datetimePresets?: number[]
 }
 export type CountdownEdit =
   | { action: 'addPreset' | 'removePreset'; mode: ScheduleRequest['mode']; seconds: number }
-  | { action: 'removeHistory'; seconds: number }
-  | { action: 'clearHistory' }
+  | { action: 'removeHistory'; mode: ScheduleRequest['mode']; seconds: number }
+  | { action: 'clearHistory'; mode: ScheduleRequest['mode'] }
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }

@@ -6,7 +6,7 @@ mod reminders;
 mod updates;
 mod windows;
 
-use chrono::{Local, TimeZone};
+use chrono::{Local, TimeZone, Timelike};
 use scheduler::{ScheduleRequest, Scheduler, Status, TaskSnapshot};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -50,6 +50,8 @@ struct Preferences {
     app_theme: AppTheme,
     check_for_updates_on_startup: bool,
     countdown_history: [i64; 5],
+    datetime_history: [i64; 5],
+    countdown_draft: [i64; 3],
     countdown_presets: [i64; 5],
     datetime_presets: [i64; 5],
 }
@@ -70,6 +72,8 @@ impl Default for Preferences {
             app_theme: AppTheme::default(),
             check_for_updates_on_startup: false,
             countdown_history: [0; 5],
+            datetime_history: [-1; 5],
+            countdown_draft: [0, 30, 0],
             countdown_presets: default_countdown_presets(),
             datetime_presets: DEFAULT_DATETIME_PRESETS,
         }
@@ -92,6 +96,8 @@ impl Preferences {
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
             countdown_history: serde_json::from_value(value["countdownHistory"].clone())
                 .unwrap_or_default(),
+            datetime_history: serde_json::from_value(value["datetimeHistory"].clone()).unwrap_or([-1; 5]),
+            countdown_draft: serde_json::from_value(value["countdownDraft"].clone()).unwrap_or([0, 30, 0]),
             countdown_presets: serde_json::from_value(value["countdownPresets"].clone())
                 .unwrap_or_else(|_| default_countdown_presets()),
             datetime_presets: serde_json::from_value(value["datetimePresets"].clone())
@@ -277,17 +283,20 @@ fn start(
         let mut preferences = state.preferences;
         preferences.skip_warning |= skip_warning && !force;
         if matches!(request, ScheduleRequest::Countdown { .. }) {
-            let seconds = (target_at - started_at) / 1000;
-            let mut history = [0; 5];
-            for (slot, previous) in history.iter_mut().zip(std::iter::once(seconds).chain(
-                preferences.countdown_history.into_iter().filter(|&value| value != seconds && value > 0),
-            )) {
-                *slot = previous;
+            remember_time(&mut preferences.countdown_history, (target_at - started_at) / 1000, 0);
+        } else if let (Some(start), Some(target)) = (
+            Local.timestamp_millis_opt(started_at).single(),
+            Local.timestamp_millis_opt(target_at).single(),
+        ) {
+            let days = (target.date_naive() - start.date_naive()).num_days();
+            if (0..=1).contains(&days) {
+                let seconds = days * 86_400 + i64::from(target.num_seconds_from_midnight());
+                remember_time(&mut preferences.datetime_history, seconds, -1);
             }
-            preferences.countdown_history = history;
         }
         if preferences.skip_warning != state.preferences.skip_warning
             || preferences.countdown_history != state.preferences.countdown_history
+            || preferences.datetime_history != state.preferences.datetime_history
         {
             preferences.save(&desktop.preferences_path)?;
             state.preferences = preferences;
@@ -326,8 +335,8 @@ enum PresetMode {
 enum CountdownEdit {
     AddPreset { mode: PresetMode, seconds: i64 },
     RemovePreset { mode: PresetMode, seconds: i64 },
-    RemoveHistory { seconds: i64 },
-    ClearHistory,
+    RemoveHistory { mode: PresetMode, seconds: i64 },
+    ClearHistory { mode: PresetMode },
 }
 
 fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64; 5], i64) {
@@ -335,6 +344,33 @@ fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64
         PresetMode::Countdown => (&mut preferences.countdown_presets, 0),
         PresetMode::Datetime => (&mut preferences.datetime_presets, EMPTY_DATETIME_PRESET),
     }
+}
+
+fn history_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64; 5], i64) {
+    match mode {
+        PresetMode::Countdown => (&mut preferences.countdown_history, 0),
+        PresetMode::Datetime => (&mut preferences.datetime_history, -1),
+    }
+}
+
+fn remember_time(entries: &mut [i64; 5], seconds: i64, empty: i64) {
+    remove_preset(entries, seconds, empty);
+    entries.rotate_right(1);
+    entries[0] = seconds;
+}
+
+#[tauri::command]
+fn save_countdown_draft(app: AppHandle, draft: [i64; 3]) -> Result<(), String> {
+    let [hours, minutes, seconds] = draft;
+    if hours < 0 || hours > 9_007_199_254_740_991 || !(0..=59).contains(&minutes) || !(0..=59).contains(&seconds) {
+        return Err("倒计时输入超出范围".into());
+    }
+    let desktop = app.state::<Desktop>();
+    let mut state = desktop.state.lock().unwrap();
+    let preferences = Preferences { countdown_draft: draft, ..state.preferences };
+    preferences.save(&desktop.preferences_path)?;
+    state.preferences = preferences;
+    Ok(())
 }
 
 fn remove_preset(entries: &mut [i64; 5], seconds: i64, empty: i64) {
@@ -376,11 +412,13 @@ fn edit_countdown(app: AppHandle, edit: CountdownEdit) -> Result<Preferences, St
                 let (entries, empty) = preset_entries(&mut preferences, mode);
                 remove_preset(entries, seconds, empty);
             }
-            CountdownEdit::RemoveHistory { seconds } => {
-                remove_preset(&mut preferences.countdown_history, seconds, 0);
+            CountdownEdit::RemoveHistory { mode, seconds } => {
+                let (entries, empty) = history_entries(&mut preferences, mode);
+                remove_preset(entries, seconds, empty);
             }
-            CountdownEdit::ClearHistory => {
-                preferences.countdown_history = [0; 5];
+            CountdownEdit::ClearHistory { mode } => {
+                let (entries, empty) = history_entries(&mut preferences, mode);
+                *entries = [empty; 5];
             }
         }
         preferences.save(&desktop.preferences_path)?;
@@ -718,6 +756,7 @@ fn main() {
             cancel,
             restore_warning,
             edit_countdown,
+            save_countdown_draft,
             reminders::dismiss_reminder,
             set_close_behavior,
             set_app_theme,

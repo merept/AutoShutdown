@@ -33,7 +33,7 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
   const presetEntries = scheduled
     ? (presets ?? [43200, 64800, 86400]).filter(seconds => seconds >= 0)
     : (presets ?? [1800, 3600, 7200]).filter(seconds => seconds > 0)
-  const historyEntries = (history ?? []).filter(seconds => seconds > 0)
+  const historyEntries = (history ?? []).filter(seconds => scheduled ? seconds >= 0 : seconds > 0)
 
   function label(seconds: number) {
     if (scheduled) {
@@ -152,17 +152,17 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
         )}
       </div>
       {historyEntries.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="倒计时历史">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${modeLabel}历史`}>
           <span className="text-xs text-(--muted-text)">最近使用</span>
           {historyEntries.map(seconds => (
             <RemovableDurationButton
               key={seconds}
-              removeLabel={`删除历史 ${formatRemainingTime(seconds * 1000, 0)}`}
+              removeLabel={`删除历史 ${scheduled ? label(seconds) : formatRemainingTime(seconds * 1000, 0)}`}
               disabled={editing || !ready}
               onSelect={() => onSelect(seconds)}
-              onRemove={() => void editCountdown({ action: 'removeHistory', seconds })}
+              onRemove={() => void editCountdown({ action: 'removeHistory', mode, seconds })}
             >
-              {formatRemainingTime(seconds * 1000, 0)}
+              {scheduled ? label(seconds) : formatRemainingTime(seconds * 1000, 0)}
             </RemovableDurationButton>
           ))}
           <Button
@@ -174,7 +174,7 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
             aria-label="清空最近使用"
             icon={<CloseOutlined style={{ fontSize: 10 }} />}
             disabled={editing || !ready}
-            onClick={() => void editCountdown({ action: 'clearHistory' })}
+            onClick={() => void editCountdown({ action: 'clearHistory', mode })}
           />
         </div>
       )}

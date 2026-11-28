@@ -15,7 +15,7 @@
 }
 .window-button {
   width: 46px;
-  height: 45px;
+  height: 100%;
   border: none;
   background: transparent;
   color: var(--secondary-text);

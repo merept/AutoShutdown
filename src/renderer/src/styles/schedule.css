@@ -60,7 +60,7 @@
     pointer-events: none;
   }
 
-  .removable-duration:is(:hover, :focus-within) .remove-duration {
+  :is(.removable-duration, .duration-card):is(:hover, :focus-within) .remove-duration {
     opacity: 1;
     pointer-events: auto;
   }

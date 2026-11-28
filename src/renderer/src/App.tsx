@@ -29,6 +29,8 @@ export default function App() {
 
   const [mode, setMode] = useState<ScheduleRequest['mode']>('countdown')
   const [settings, showSettings] = useState(false)
+  const draftReady = useRef(false)
+  const draftSave = useRef(Promise.resolve())
   const [duration, setDuration] = useState<Duration>({ hours: 0, minutes: 30, seconds: 0 })
   const [date, setDate] = useState<Dayjs | null>(null)
   const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean } | null>(null)
@@ -107,6 +109,7 @@ export default function App() {
         }
         setSnapshot(current => current ? { ...current, preferences: preference.value } : current)
       }
+      await draftSave.current
       const result = await api.closeWindow(action)
       if (!result.ok) {
         setError(result.error)
@@ -156,6 +159,11 @@ export default function App() {
     void api.getSnapshot().then(result => {
       if (!active || received) return
       if (result.ok) {
+        if (!draftReady.current && result.value.preferences.countdownDraft) {
+          const [hours, minutes, seconds] = result.value.preferences.countdownDraft
+          setDuration({ hours, minutes, seconds })
+          draftReady.current = true
+        }
         setSnapshot(result.value)
       } else {
         setError(result.error)
@@ -220,6 +228,19 @@ export default function App() {
         }
       }
     })
+  }
+
+  function changeDuration(value: Duration) {
+    draftReady.current = true
+    setDuration(value)
+    if (isTauri()) {
+      draftSave.current = draftSave.current.then(async () => {
+        const result = await call('save_countdown_draft', { draft: [value.hours, value.minutes, value.seconds] })
+        if (!result.ok) {
+          setError(result.error)
+        }
+      })
+    }
   }
 
   function submit(request: ScheduleRequest, skipWarning: boolean, force: boolean) {
@@ -352,7 +373,7 @@ export default function App() {
                 <SchedulePanel
                   mode={mode}
                   duration={duration}
-                  history={snapshot?.preferences.countdownHistory}
+                  history={mode === 'countdown' ? snapshot?.preferences.countdownHistory : snapshot?.preferences.datetimeHistory}
                   presets={mode === 'countdown' ? snapshot?.preferences.countdownPresets : snapshot?.preferences.datetimePresets}
                   onCountdownEdit={async (edit: CountdownEdit) => {
                     const result = await call<Preferences>('edit_countdown', { edit })
@@ -361,7 +382,7 @@ export default function App() {
                     }
                     return result
                   }}
-                  onDurationSelect={setDuration}
+                  onDurationSelect={changeDuration}
                   date={date}
                   now={now}
                   taskActive={taskActive}
@@ -370,7 +391,7 @@ export default function App() {
                   force={activeTask?.task?.force ?? false}
                   busy={busy}
                   ready={snapshot !== null}
-                  onDurationChange={(key, value) => setDuration(old => ({ ...old, [key]: value }))}
+                  onDurationChange={(key, value) => changeDuration({ ...duration, [key]: value })}
                   onDateChange={setDate}
                   onStart={prepare}
                   onCancel={() => void perform(() => window.shutdownApp.cancel(), setTask)}
@@ -412,7 +433,10 @@ export default function App() {
 
           onExitConfirm={() => {
             if (!busy) {
-              void perform(() => window.shutdownApp.confirmExit(), () => setExit(false))
+              void perform(async () => {
+                await draftSave.current
+                return window.shutdownApp.confirmExit()
+              }, () => setExit(false))
             }
           }}
 

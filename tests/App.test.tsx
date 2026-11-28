@@ -293,3 +293,27 @@ it('强制关机必须确认，即使普通关机提醒已关闭', async () => {
   await user.click(within(dialog).getByRole('button', { name: '确认并开始' }))
   expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, false, true)
 })
+
+it('恢复上次倒计时输入并可逐项归零', async () => {
+  value.preferences.countdownDraft = [1, 12, 34]
+  const user = userEvent.setup()
+  render(<App />)
+  const hours = screen.getByRole('spinbutton', { name: '小时' })
+  await waitFor(() => expect(hours).toHaveValue('1'))
+  await user.click(screen.getByRole('button', { name: '清空分钟' }))
+  expect(hours).toHaveValue('1')
+  expect(screen.getByRole('spinbutton', { name: '分钟' })).toHaveValue('0')
+  expect(screen.getByRole('spinbutton', { name: '秒' })).toHaveValue('34')
+})
+
+it('定时历史复用今日和明日格式并只填入表单', async () => {
+  value.preferences.datetimeHistory = [0, 172799, -1, -1, -1]
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(screen.getByRole('button', { name: '定时关机' }))
+  const history = within(await screen.findByRole('group', { name: '定时关机历史' }))
+  expect(history.getByRole('button', { name: '今日 00:00' })).toBeVisible()
+  await user.click(history.getByRole('button', { name: '明日 23:59:59' }))
+  expect((screen.getByRole('textbox', { name: '关机日期和时间' }) as HTMLInputElement).value).toMatch(/ 23:59:59$/)
+  expect(api.start).not.toHaveBeenCalled()
+})

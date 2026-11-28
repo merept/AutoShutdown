@@ -1,4 +1,4 @@
-import { ClockCircleOutlined, EllipsisOutlined, PoweroffOutlined, SafetyOutlined } from '@ant-design/icons'
+import { ClockCircleOutlined, CloseOutlined, EllipsisOutlined, PoweroffOutlined, SafetyOutlined } from '@ant-design/icons'
 import { Alert, Button, DatePicker, Dropdown, InputNumber, Space, Tag } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import SchedulePresets, { durationFields } from './SchedulePresets'
@@ -87,7 +87,16 @@ export default function SchedulePanel({
             {mode === 'countdown' ? (
               <div className="grid grid-cols-3 gap-4">
                 {durationFields.map(({ key, label }) => (
-                  <div className="time-card pb-3" key={key}>
+                  <div className="time-card duration-card relative pb-3" key={key}>
+                    <button
+                      type="button"
+                      className="remove-duration"
+                      aria-label={`清空${label}`}
+                      title={`清空${label}`}
+                      onClick={() => onDurationChange(key, 0)}
+                    >
+                      <CloseOutlined />
+                    </button>
                     <InputNumber
                       className="time-input"
                       variant="borderless"
@@ -122,7 +131,7 @@ export default function SchedulePanel({
               key={mode}
               mode={mode}
               presets={presets}
-              history={mode === 'countdown' ? history : undefined}
+              history={history}
               ready={ready}
               onEdit={onCountdownEdit}
               onSelect={selectPreset}
