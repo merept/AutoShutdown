@@ -3,7 +3,7 @@ export type ScheduleRequest =
   | { mode: 'datetime'; targetAt: number }
 export type TaskSnapshot = {
   status: 'idle' | 'running' | 'executing' | 'error' | 'missed'
-  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number }
+  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean }
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
@@ -16,7 +16,14 @@ export type Preferences = {
   closeBehavior: CloseBehavior
   appTheme: AppTheme
   checkForUpdatesOnStartup: boolean
+  countdownHistory?: number[]
+  countdownPresets?: number[]
+  datetimePresets?: number[]
 }
+export type CountdownEdit =
+  | { action: 'addPreset' | 'removePreset'; mode: ScheduleRequest['mode']; seconds: number }
+  | { action: 'removeHistory'; seconds: number }
+  | { action: 'clearHistory' }
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -29,7 +36,7 @@ export interface ShutdownAppAPI {
     setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
   }
   getSnapshot(): Promise<Result<AppSnapshot>>
-  start(request: ScheduleRequest, skipWarning: boolean): Promise<Result<TaskSnapshot>>
+  start(request: ScheduleRequest, skipWarning: boolean, force?: boolean): Promise<Result<TaskSnapshot>>
   cancel(): Promise<Result<TaskSnapshot>>
   restoreWarning(): Promise<Result<Preferences>>
   setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>

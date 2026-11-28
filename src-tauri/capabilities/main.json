@@ -1,7 +1,7 @@
 {
   "identifier": "main",
   "description": "AutoShutdown 本地窗口的事件订阅和标题栏拖动",
-  "windows": ["main"],
+  "windows": ["main", "shutdown-reminder"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",

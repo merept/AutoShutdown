@@ -35,3 +35,7 @@
   outline: 2px solid var(--accent-text);
   outline-offset: -4px;
 }
+
+.reminder-shell, .reminder-shell .titlebar {
+  background: var(--main-background);
+}

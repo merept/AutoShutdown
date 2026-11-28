@@ -2,6 +2,7 @@
 
 mod frontend;
 mod scheduler;
+mod reminders;
 mod updates;
 mod windows;
 
@@ -40,7 +41,7 @@ enum CloseBehavior {
     Exit,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Preferences {
     skip_warning: bool,
@@ -48,6 +49,31 @@ struct Preferences {
     close_behavior: CloseBehavior,
     app_theme: AppTheme,
     check_for_updates_on_startup: bool,
+    countdown_history: [i64; 5],
+    countdown_presets: [i64; 5],
+    datetime_presets: [i64; 5],
+}
+
+fn default_countdown_presets() -> [i64; 5] {
+    [1800, 3600, 7200, 0, 0]
+}
+
+const EMPTY_DATETIME_PRESET: i64 = -1;
+const DEFAULT_DATETIME_PRESETS: [i64; 5] = [43_200, 64_800, 86_400, EMPTY_DATETIME_PRESET, EMPTY_DATETIME_PRESET];
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            skip_warning: false,
+            tray_hint_seen: false,
+            close_behavior: CloseBehavior::default(),
+            app_theme: AppTheme::default(),
+            check_for_updates_on_startup: false,
+            countdown_history: [0; 5],
+            countdown_presets: default_countdown_presets(),
+            datetime_presets: DEFAULT_DATETIME_PRESETS,
+        }
+    }
 }
 
 impl Preferences {
@@ -64,6 +90,12 @@ impl Preferences {
             app_theme: serde_json::from_value(value["appTheme"].clone())
                 .unwrap_or_default(),
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
+            countdown_history: serde_json::from_value(value["countdownHistory"].clone())
+                .unwrap_or_default(),
+            countdown_presets: serde_json::from_value(value["countdownPresets"].clone())
+                .unwrap_or_else(|_| default_countdown_presets()),
+            datetime_presets: serde_json::from_value(value["datetimePresets"].clone())
+                .unwrap_or(DEFAULT_DATETIME_PRESETS),
         }
     }
 
@@ -177,7 +209,7 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         Some(task) => Local
             .timestamp_millis_opt(task.target_at)
             .single()
-            .map(|time| format!("关机时间：{}", time.format("%Y/%m/%d %H:%M:%S")))
+            .map(|time| format!("{}时间：{}", scheduler::shutdown_label(task.force), time.format("%Y/%m/%d %H:%M:%S")))
             .unwrap_or_else(|| "关机任务已安排".into()),
         None => "当前没有关机任务".into(),
     };
@@ -195,6 +227,7 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         let _ = tray.set_tooltip(Some(format!("AutoShutdown · {text}")));
     }
     let _ = app.emit_to("main", "app:snapshot-changed", &value);
+    let _ = app.emit_to("shutdown-reminder", "app:snapshot-changed", &value);
     value
 }
 
@@ -227,7 +260,9 @@ fn start(
     app: AppHandle,
     request: ScheduleRequest,
     skip_warning: bool,
+    force: Option<bool>,
 ) -> Result<TaskSnapshot, String> {
+    let force = force.unwrap_or(false);
     let desktop = app.state::<Desktop>();
     {
         let mut state = desktop.state.lock().unwrap();
@@ -237,16 +272,30 @@ fn start(
         if state.scheduler.is_active() {
             return Err("已有任务，请先取消".into());
         }
-        request.target(now())?;
-        if skip_warning && !state.preferences.skip_warning {
-            let preferences = Preferences {
-                skip_warning: true,
-                ..state.preferences
-            };
+        let started_at = now();
+        let target_at = request.target(started_at)?;
+        let mut preferences = state.preferences;
+        preferences.skip_warning |= skip_warning && !force;
+        if matches!(request, ScheduleRequest::Countdown { .. }) {
+            let seconds = (target_at - started_at) / 1000;
+            let mut history = [0; 5];
+            for (slot, previous) in history.iter_mut().zip(std::iter::once(seconds).chain(
+                preferences.countdown_history.into_iter().filter(|&value| value != seconds && value > 0),
+            )) {
+                *slot = previous;
+            }
+            preferences.countdown_history = history;
+        }
+        if preferences.skip_warning != state.preferences.skip_warning
+            || preferences.countdown_history != state.preferences.countdown_history
+        {
             preferences.save(&desktop.preferences_path)?;
             state.preferences = preferences;
         }
-        state.scheduler.start(request, now())?;
+        state.scheduler.start(request, started_at, force)?;
+        reminders::log(&app, &format!("task_started mode={} target_at={target_at} force={force}",
+            if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
+        ));
         state.exit_pending = false;
     }
     Ok(publish(&app).task)
@@ -260,7 +309,84 @@ fn cancel(app: AppHandle) -> Result<TaskSnapshot, String> {
         state.scheduler.cancel()?;
         state.exit_pending = false;
     }
+    reminders::hide(&app);
+    reminders::log(&app, "task_cancelled");
     Ok(publish(&app).task)
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PresetMode {
+    Countdown,
+    Datetime,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum CountdownEdit {
+    AddPreset { mode: PresetMode, seconds: i64 },
+    RemovePreset { mode: PresetMode, seconds: i64 },
+    RemoveHistory { seconds: i64 },
+    ClearHistory,
+}
+
+fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64; 5], i64) {
+    match mode {
+        PresetMode::Countdown => (&mut preferences.countdown_presets, 0),
+        PresetMode::Datetime => (&mut preferences.datetime_presets, EMPTY_DATETIME_PRESET),
+    }
+}
+
+fn remove_preset(entries: &mut [i64; 5], seconds: i64, empty: i64) {
+    if let Some(index) = entries.iter().position(|&entry| entry == seconds && seconds != empty) {
+        entries[index..].rotate_left(1);
+        entries[4] = empty;
+    }
+}
+
+#[tauri::command]
+fn edit_countdown(app: AppHandle, edit: CountdownEdit) -> Result<Preferences, String> {
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        let mut preferences = state.preferences;
+        match edit {
+            CountdownEdit::AddPreset { mode, seconds } => {
+                match mode {
+                    PresetMode::Countdown => {
+                        let target_at = seconds.checked_mul(1000)
+                            .ok_or("请输入有效的预设时长")?;
+                        ScheduleRequest::Datetime { target_at }.target(0)?;
+                    }
+                    PresetMode::Datetime => {
+                        if !(0..172_800).contains(&seconds) {
+                            return Err("预设时间必须在今日或明日内".into());
+                        }
+                    }
+                }
+                let (entries, empty) = preset_entries(&mut preferences, mode);
+                if entries.contains(&seconds) {
+                    return Err("该预设已存在".into());
+                }
+                let slot = entries.iter_mut().find(|entry| **entry == empty)
+                    .ok_or("最多可保存 5 个预设")?;
+                *slot = seconds;
+            }
+            CountdownEdit::RemovePreset { mode, seconds } => {
+                let (entries, empty) = preset_entries(&mut preferences, mode);
+                remove_preset(entries, seconds, empty);
+            }
+            CountdownEdit::RemoveHistory { seconds } => {
+                remove_preset(&mut preferences.countdown_history, seconds, 0);
+            }
+            CountdownEdit::ClearHistory => {
+                preferences.countdown_history = [0; 5];
+            }
+        }
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
 }
 
 #[tauri::command]
@@ -452,7 +578,10 @@ fn main() {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_window(app)
+            if !reminders::focus(app) {
+                show_window(app);
+            }
+            reminders::log(app, "second_instance_forwarded");
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -578,6 +707,7 @@ fn main() {
                 }
             });
 
+            reminders::log(handle, "app_started");
             publish(handle);
             window.show()?;
             Ok(())
@@ -587,6 +717,8 @@ fn main() {
             start,
             cancel,
             restore_warning,
+            edit_countdown,
+            reminders::dismiss_reminder,
             set_close_behavior,
             set_app_theme,
             set_check_for_updates_on_startup,
@@ -594,7 +726,9 @@ fn main() {
             updates::install_update,
             window_action,
             close_window,
-            confirm_exit
+            confirm_exit,
+            reminders::reminder_action,
+            reminders::open_log_directory
         ])
         .run(tauri::generate_context!(assets = frontend))
         .expect("启动 AutoShutdown 失败");

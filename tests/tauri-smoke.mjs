@@ -27,6 +27,7 @@ const port = await new Promise((resolve, reject) => {
 const env = {
   ...process.env,
   WEBVIEW2_USER_DATA_FOLDER: profile,
+  AUTOSHUTDOWN_PREVIEW_PREFS_DIR: appDir,
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`
 }
 const application = spawn(executable, [], { env })
@@ -97,7 +98,10 @@ try {
   await minutes.focus()
   await expect(minuteCard).toHaveCSS('border-top-color', 'rgb(136, 173, 216)')
   await expect(minuteCard.locator('.ant-input-number')).toHaveCSS('box-shadow', 'none')
-  await expect(minuteCard.locator('.ant-input-number-actions')).toHaveCSS('opacity', '1')
+  await expect(async () => {
+    await minutes.hover()
+    await expect(minuteCard.locator('.ant-input-number-actions')).toHaveCSS('opacity', '1', { timeout: 500 })
+  }).toPass({ timeout: 5000 })
   await expect(minuteCard.locator('.ant-input-number-action').first()).toHaveCSS('border-left-width', '0px')
   await capture('preview-countdown-focus')
 
@@ -114,7 +118,7 @@ try {
   await button('倒计时关机').click()
 
   await button('开始关机任务').click()
-  await expect(page.getByRole('dialog', { name: '强制关机提醒' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: '普通关机提醒' })).toBeVisible()
   await capture('preview-warning')
   await button('返回修改').click()
   await expect(page.getByRole('dialog')).toBeHidden()
@@ -147,6 +151,90 @@ try {
   await button('取消关机任务').click()
   await expect(button('开始关机任务')).toBeEnabled()
 
+  await button('2 小时').click()
+  await expect(page.getByRole('spinbutton', { name: '小时' })).toHaveValue('2')
+  await page.getByRole('group', { name: '倒计时历史' }).getByRole('button').first().click()
+  await expect(minutes).toHaveValue('30')
+
+  const addPreset = button('添加预设')
+  const savePreset = page.locator('form button[type=submit]').filter({ hasText: '保存预设' })
+  await addPreset.click()
+  await page.getByRole('spinbutton', { name: '预设分钟' }).fill('30')
+  await savePreset.click({ timeout: 5000 })
+  await expect(page.getByText('该预设已存在')).toBeVisible()
+  const presetMinutes = page.getByRole('spinbutton', { name: '预设分钟' })
+  await presetMinutes.fill('7')
+  await savePreset.click({ timeout: 5000 })
+  await expect(button('7 分钟')).toBeVisible()
+  await expect(savePreset).toBeHidden()
+  await addPreset.click()
+  await expect(presetMinutes).toBeVisible()
+  await presetMinutes.fill('8')
+  await savePreset.click({ timeout: 5000 })
+  await expect(button('8 分钟')).toBeVisible()
+  await expect(addPreset).toHaveCount(0)
+  await button('删除预设 7 分钟').focus()
+  await button('删除预设 7 分钟').press('Enter')
+  await expect(addPreset).toBeVisible()
+
+  const reminderOpened = context.waitForEvent('page')
+  const starts = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'countdown', hours: 0, minutes: 0, seconds: 29
+  }, false))
+  assert.equal(starts.ok, true, JSON.stringify(starts))
+  const reminderPage = await reminderOpened
+  const more = reminderPage.getByRole('button', { name: '更多延后选项' })
+  await expect(more).toBeEnabled()
+  await expect(reminderPage.getByRole('banner')).toHaveText('即将关机')
+  await expect(reminderPage.locator('.time-card')).toBeVisible()
+  const mainBackground = await page.locator('.app-main').evaluate(element => getComputedStyle(element).backgroundColor)
+  await expect(reminderPage.locator('.reminder-shell')).toHaveCSS('background-color', mainBackground)
+  await expect(reminderPage.getByRole('banner')).toHaveCSS('background-color', mainBackground)
+  await reminderPage.screenshot({ path: `${output}/preview-reminder.png`, animations: 'disabled' })
+  const topmost = () => powershell(`Add-Type -Name ReminderWindow -Namespace Smoke -MemberDefinition 'public delegate bool Callback(IntPtr hwnd, IntPtr value); [DllImport("user32.dll")] public static extern bool EnumWindows(Callback callback, IntPtr value); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid); [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr hwnd, int index);'; $script:found = $false; [void][Smoke.ReminderWindow]::EnumWindows({ param($window, $unused) $owner = [uint32]0; [void][Smoke.ReminderWindow]::GetWindowThreadProcessId($window, [ref]$owner); if ($owner -eq ${application.pid} -and [Smoke.ReminderWindow]::IsWindowVisible($window) -and (([Smoke.ReminderWindow]::GetWindowLongW($window, -20) -band 8) -ne 0)) { $script:found = $true; return $false }; return $true }, [IntPtr]::Zero); $script:found`) === 'True'
+  await expect.poll(topmost).toBe(true)
+  const repeated = spawn(executable, [], { env })
+  const repeatedExited = new Promise((resolve, reject) => {
+    repeated.once('exit', resolve)
+    repeated.once('error', reject)
+  })
+  try {
+    assert.equal(await Promise.race([repeatedExited, delay(5000, 'timeout')]), 0)
+    assert.equal((await snapshot()).value.task.task.id, starts.value.task.id)
+  } finally {
+    if (repeated.exitCode === null) {
+      repeated.kill()
+    }
+  }
+  await more.click()
+  await reminderPage.getByRole('menuitem', { name: '延后 10 分钟' }).click()
+  await expect.poll(async () => (await snapshot()).value.task.task.targetAt).toBe(starts.value.task.targetAt + 600_000)
+  await button('取消关机任务').click()
+  await expect(button('开始关机任务')).toBeEnabled()
+  const persisted = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
+  assert.deepEqual(persisted.countdownHistory.slice(0, 2), [29, 1800])
+  assert.deepEqual(persisted.countdownPresets, [1800, 3600, 7200, 480, 0])
+  await button('删除历史 00:00:29').focus()
+  await button('删除历史 00:00:29').press('Enter')
+  await expect(button('00:00:29')).toHaveCount(0)
+  await button('清空最近使用').click()
+  await expect(page.getByRole('group', { name: '倒计时历史' })).toHaveCount(0)
+  const cleared = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
+  assert.deepEqual(cleared.countdownHistory, [0, 0, 0, 0, 0])
+
+  const finalTask = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'datetime', targetAt: Date.now() + 25_000
+  }, false))
+  assert.equal(finalTask.ok, true, JSON.stringify(finalTask))
+  const cancelReminder = reminderPage.getByRole('button', { name: '取消任务', exact: true })
+  await expect.poll(async () => {
+    const log = await readFile(resolve(appDir, 'logs/autoshutdown.log'), 'utf8')
+    return log.split('reminder stage=Final').length - 1
+  }).toBe(2)
+  await expect(cancelReminder).toBeEnabled()
+  await cancelReminder.click()
+  await expect.poll(async () => (await snapshot()).value.task.status).toBe('idle')
+
   await button('最大化').click()
   await expect(button('还原')).toBeVisible()
   await button('还原').click()
@@ -174,9 +262,58 @@ try {
   await capture('preview-datetime-error')
   await invalidDate.locator('button').click()
   await expect(invalidDate).toBeHidden()
+  const datetimePresets = page.getByRole('group', { name: '定时关机预设' })
+  for (const label of ['今日 12:00', '今日 18:00', '明日 00:00']) {
+    await expect(datetimePresets.getByRole('button', { name: label, exact: true })).toBeVisible()
+  }
+  await addPreset.click()
+  await savePreset.click()
+  await expect(button('今日 00:00')).toBeVisible()
+  await button('今日 00:00').click()
+  await button('开始关机任务').click()
+  await expect(invalidDate).toBeVisible()
+  await button('倒计时关机').click()
+  await expect(invalidDate).toBeHidden()
+  await button('定时关机').click()
+  await expect(invalidDate).toBeHidden()
+  await addPreset.click()
+  await page.getByRole('combobox', { name: '预设日期' }).click()
+  await page.getByText('明日', { exact: true }).click()
+  for (const [unit, value] of [['时', '23'], ['分', '59'], ['秒', '59']]) {
+    await page.getByRole('spinbutton', { name: `预设${unit}` }).fill(value)
+  }
+  await savePreset.click()
+  await expect(addPreset).toHaveCount(0)
+  await button('明日 23:59:59').click()
+  await expect(dateInput).toHaveValue(/ 23:59:59$/)
+  const storedPresets = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
+  assert.deepEqual(storedPresets.datetimePresets, [43200, 64800, 86400, 0, 172799])
+  assert.deepEqual(storedPresets.countdownPresets, [1800, 3600, 7200, 480, 0])
+  await button('删除预设 今日 00:00').press('Enter')
+  await expect(addPreset).toBeVisible()
+
   const simulated = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 1200 }, false))
   assert.equal(simulated.ok, true, JSON.stringify(simulated))
   await expect(page.getByText('模拟关机已触发，电脑仍在运行。')).toBeVisible()
+
+  await button('更多关机选项').click()
+  const forceOption = page.getByRole('menuitem', { name: '开始强制关机任务' })
+  await expect(forceOption).toHaveClass(/ant-dropdown-menu-item-danger/)
+  await forceOption.click()
+  const forcedDialog = page.getByRole('dialog', { name: '强制关机提醒' })
+  await expect(forcedDialog.getByRole('checkbox', { name: '不再提示' })).toHaveCount(0)
+  await forcedDialog.getByRole('button', { name: '确认并开始' }).click()
+  await expect(page.getByText('强制关机任务已启动')).toBeVisible()
+  assert.equal((await snapshot()).value.task.task.force, true)
+  await button('取消关机任务').click()
+
+  const forced = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'datetime', targetAt: Date.now() + 2500
+  }, false, true))
+  assert.equal(forced.ok, true, JSON.stringify(forced))
+  await expect(reminderPage.getByRole('banner')).toHaveText('即将强制关机')
+  await expect(page.getByText('模拟强制关机已触发，电脑仍在运行。')).toBeVisible()
+
 
   sendWindowMessage(0x218, 4)
   const sleeping = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 750 }, false))
@@ -196,8 +333,24 @@ try {
   await askChoice.click()
   await expect(askChoice).toBeChecked()
   await expect.poll(async () => (await snapshot()).value.preferences.closeBehavior).toBe('ask')
+  const notified = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 240_000 }, false))
+  assert.equal(notified.ok, true, JSON.stringify(notified))
+  await expect.poll(async () => readFile(resolve(appDir, 'logs/autoshutdown.log'), 'utf8')).toContain('reminder stage=FiveMinutes')
+  assert.equal((await page.evaluate(() => window.shutdownApp.cancel())).ok, true)
+
+  const dismissed = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'datetime', targetAt: Date.now() + 25_000
+  }, false))
+  assert.equal(dismissed.ok, true, JSON.stringify(dismissed))
+  await expect.poll(topmost).toBe(true)
+  await reminderPage.getByRole('button', { name: '关闭窗口', exact: true }).click()
+  await expect.poll(topmost).toBe(false)
+  assert.equal((await snapshot()).value.task.task.id, dismissed.value.task.id)
+  assert.equal((await page.evaluate(() => window.shutdownApp.cancel())).ok, true)
+
   const pendingExit = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 60000 }, false))
   assert.equal(pendingExit.ok, true, JSON.stringify(pendingExit))
+  await expect.poll(async () => readFile(resolve(appDir, 'logs/autoshutdown.log'), 'utf8')).toContain('reminder stage=OneMinute')
   await button('关闭窗口').click()
   await expect(inquiry).toBeVisible()
   await inquiry.getByRole('checkbox', { name: '不再提示' }).check()
@@ -214,8 +367,12 @@ try {
   })
 
   assert.equal(await Promise.race([exited, delay(5000, 'timeout')]), 0)
+  const log = await readFile(resolve(appDir, 'logs/autoshutdown.log'), 'utf8')
+  for (const event of ['app_started', 'second_instance_forwarded', 'task_delayed', 'task_cancelled', 'task_missed reason=sleep', 'reminder stage=OneMinute']) {
+    assert.ok(log.includes(event), event)
+  }
   assert.deepEqual(errors, [])
-  console.log('PASS: WebView2 界面、设置、两种输入框焦点、关机提醒、窗口询问和二次确认、托盘恢复、模拟到期与休眠处理。')
+  console.log('PASS: WebView2 界面、设置、两种输入框焦点、关机提醒、窗口询问和二次确认、预设与历史、置顶提醒与延后、单实例、模拟到期与休眠处理。')
 } catch (error) {
   const page = browser?.contexts().flatMap(context => context.pages()).find(page => page.url().startsWith('http://tauri.localhost'))
   if (page) {

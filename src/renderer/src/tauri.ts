@@ -2,7 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { AppSnapshot, Result, ShutdownAppAPI } from '../../shared/contracts'
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<Result<T>> {
+export async function call<T>(command: string, args?: Record<string, unknown>): Promise<Result<T>> {
   try {
     return { ok: true, value: await invoke<T>(command, args) }
   } catch (error) {
@@ -40,7 +40,7 @@ export function createTauriAPI(): ShutdownAppAPI {
       return call('snapshot')
     },
 
-    start: (request, skipWarning) => call('start', { request, skipWarning }),
+    start: (request, skipWarning, force = false) => call('start', { request, skipWarning, force }),
     cancel: () => call('cancel'),
     restoreWarning: () => call('restore_warning'),
     setCloseBehavior: behavior => call('set_close_behavior', { behavior }),

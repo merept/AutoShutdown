@@ -59,13 +59,21 @@ pub struct Task {
     pub id: String,
     mode: &'static str,
     pub target_at: i64,
+    pub force: bool,
 }
 
 #[derive(Clone, Default, Serialize)]
 pub struct TaskSnapshot {
     pub status: Status,
     pub task: Option<Task>,
-    message: Option<String>,
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reminder {
+    FiveMinutes,
+    OneMinute,
+    Final,
 }
 
 #[derive(Default)]
@@ -73,6 +81,7 @@ pub struct Scheduler {
     snapshot: TaskSnapshot,
     sequence: u64,
     suspended: bool,
+    last_reminder: Option<Reminder>,
 }
 
 impl Scheduler {
@@ -84,12 +93,17 @@ impl Scheduler {
         matches!(self.snapshot.status, Status::Running | Status::Executing)
     }
 
-    pub fn start(&mut self, request: ScheduleRequest, now: i64) -> Result<(), String> {
+    pub fn is_forced(&self) -> bool {
+        self.snapshot.task.as_ref().is_some_and(|task| task.force)
+    }
+
+    pub fn start(&mut self, request: ScheduleRequest, now: i64, force: bool) -> Result<(), String> {
         if self.is_active() {
             return Err("已有任务，请先取消".into());
         }
         let target_at = request.target(now)?;
         self.sequence += 1;
+        self.last_reminder = None;
         self.snapshot = TaskSnapshot {
             status: Status::Running,
             task: Some(Task {
@@ -99,6 +113,7 @@ impl Scheduler {
                     ScheduleRequest::Datetime { .. } => "datetime",
                 },
                 target_at,
+                force,
             }),
             message: None,
         };
@@ -111,6 +126,41 @@ impl Scheduler {
         }
         self.snapshot = TaskSnapshot::default();
         Ok(())
+    }
+
+    pub fn reminder(&mut self, now: i64) -> Option<Reminder> {
+        if self.suspended || self.snapshot.status != Status::Running {
+            return None;
+        }
+        let task = self.snapshot.task.as_ref()?;
+        let reminder = match task.target_at.saturating_sub(now) {
+            1..=30_000 => Reminder::Final,
+            30_001..=60_000 => Reminder::OneMinute,
+            60_001..=300_000 => Reminder::FiveMinutes,
+            _ => return None,
+        };
+        if self.last_reminder >= Some(reminder) {
+            return None;
+        }
+        self.last_reminder = Some(reminder);
+        Some(reminder)
+    }
+
+    pub fn delay(&mut self, id: &str, minutes: i64, now: i64) -> Result<(), String> {
+        if !matches!(minutes, 5 | 10 | 30) {
+            return Err("请选择有效的延后时长".into());
+        }
+        let task = self.pending_task(id, now)?;
+        let target_at = task.target_at + minutes * 60_000;
+        task.target_at = ScheduleRequest::Datetime { target_at }.target(now)?;
+        self.last_reminder = None;
+        Ok(())
+    }
+
+    pub fn pending_task(&mut self, id: &str, now: i64) -> Result<&mut Task, String> {
+        self.snapshot.task.as_mut()
+            .filter(|task| self.snapshot.status == Status::Running && task.id == id && task.target_at > now)
+            .ok_or_else(|| "该关机任务已变更或到期".into())
     }
 
     fn is_due(&self, now: i64) -> bool {
@@ -142,10 +192,11 @@ impl Scheduler {
         if !self.is_due(now) {
             return false;
         }
+        let shutdown = shutdown_label(self.is_forced());
         self.snapshot = TaskSnapshot {
             status: Status::Missed,
             task: None,
-            message: Some("电脑睡眠期间已错过关机时间，任务已取消。".into()),
+            message: Some(format!("电脑睡眠期间已错过{shutdown}时间，任务已取消。")),
         };
         true
     }
@@ -156,6 +207,14 @@ impl Scheduler {
             task: None,
             message: Some(message),
         };
+    }
+}
+
+pub fn shutdown_label(force: bool) -> &'static str {
+    if force {
+        "强制关机"
+    } else {
+        "关机"
     }
 }
 

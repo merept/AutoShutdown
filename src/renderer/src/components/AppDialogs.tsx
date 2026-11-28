@@ -3,6 +3,7 @@ import type { WindowCloseAction } from '../../../shared/contracts'
 
 type AppDialogsProps = {
   warningOpen: boolean
+  force: boolean
   skip: boolean
   exit: boolean
   closePrompt: 'ask' | 'confirmExit' | null
@@ -22,7 +23,7 @@ type AppDialogsProps = {
 }
 
 export default function AppDialogs({
-  warningOpen, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
+  warningOpen, force, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
   onSkipChange, onWarningCancel, onWarningConfirm, onExitCancel, onExitConfirm,
   onClosePromptCancel, onRememberCloseChange, onWindowClose
 }: AppDialogsProps) {
@@ -37,11 +38,12 @@ export default function AppDialogs({
   return (
     <>
       <Modal
-        title="强制关机提醒"
+        title={force ? '强制关机提醒' : '普通关机提醒'}
         open={warningOpen}
         okText="确认并开始"
         cancelText="返回修改"
         confirmLoading={busy}
+        okButtonProps={{ danger: force }}
         closable={!busy}
         mask={{ closable: !busy }}
         keyboard={!busy}
@@ -49,11 +51,17 @@ export default function AppDialogs({
         onCancel={onWarningCancel}
         onOk={onWarningConfirm}
       >
-        <p className="leading-7">到达设定时间后，电脑将强制关闭，未保存的文档及其他内容可能丢失，请提前保存。</p>
+        <p className="leading-7">
+          {force
+            ? '到达设定时间后，电脑将强制关机，未保存内容可能丢失，请提前保存。'
+            : '到达设定时间后，应用会请求 Windows 关机。未保存的应用可能阻止关机，请提前保存。'}
+        </p>
         {error && <Alert type="error" showIcon title={error} className="mb-3" />}
-        <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>
-          不再提示
-        </Checkbox>
+        {!force && (
+          <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>
+            不再提示
+          </Checkbox>
+        )}
       </Modal>
       <Modal
         title="退出软件"

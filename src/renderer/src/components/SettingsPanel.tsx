@@ -18,6 +18,7 @@ type SettingsPanelProps = {
   preferences?: Preferences
   busy: boolean
   closeBehaviorDraft: CloseBehavior | null
+  onOpenLogs?: () => void
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
   onThemeChange: (value: AppTheme) => void
@@ -38,7 +39,7 @@ export default function SettingsPanel({
   onRestoreWarning,
   onCloseBehaviorChange,
   onThemeChange,
-  updateControls
+  updateControls, onOpenLogs
 }: SettingsPanelProps) {
   const progress = updateControls?.progress
   const percent = progress?.stage === 'installing' ? 100 : progress?.percent ?? undefined
@@ -48,7 +49,7 @@ export default function SettingsPanel({
       <div className="settings-row flex items-center justify-between gap-4">
         <div>
           <h2>关机提醒</h2>
-          <p>{preferences?.skipWarning ? '强制关机提醒已关闭。' : '启动任务前显示强制关机提醒。'}</p>
+          <p>{preferences?.skipWarning ? '普通关机确认已关闭。强制关机始终需要确认。' : '启动普通关机和强制关机任务前均会要求确认。'}</p>
         </div>
         <Button disabled={busy || !preferences?.skipWarning} onClick={onRestoreWarning}>
           恢复关机提醒
@@ -82,7 +83,8 @@ export default function SettingsPanel({
       </div>
       <div className="settings-row">
         <h2>本机数据</h2>
-        <p>设置和关机任务均保留在这台电脑上。</p>
+        <p>设置、倒计时历史和诊断日志均保留在这台电脑上。</p>
+        {onOpenLogs && <Button className="mt-2" onClick={onOpenLogs}>打开日志目录</Button>}
       </div>
       <div className="settings-row">
         <h2>关于</h2>

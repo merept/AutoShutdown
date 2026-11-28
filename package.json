@@ -1,6 +1,6 @@
 {
   "name": "auto-shutdown",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Windows 自动关机工具",
   "author": "MerePT",
   "private": true,

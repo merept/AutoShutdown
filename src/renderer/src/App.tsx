@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, ConfigProvider, Modal, theme } from 'antd'
+import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, Preferences, Result, ScheduleRequest, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, Preferences, Result, ScheduleRequest, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
+import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
 import SettingsPanel from './components/SettingsPanel'
 import Sidebar from './components/Sidebar'
@@ -29,7 +31,7 @@ export default function App() {
   const [settings, showSettings] = useState(false)
   const [duration, setDuration] = useState<Duration>({ hours: 0, minutes: 30, seconds: 0 })
   const [date, setDate] = useState<Dayjs | null>(null)
-  const [pending, setPending] = useState<ScheduleRequest | null>(null)
+  const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean } | null>(null)
   const [skip, setSkip] = useState(false)
   const [exit, setExit] = useState(false)
   const [closePrompt, setClosePrompt] = useState<'ask' | 'confirmExit' | null>(null)
@@ -40,6 +42,7 @@ export default function App() {
   const [closing, setClosing] = useState(false)
   const closeInFlight = useRef(false)
   const [busy, setBusy] = useState(false)
+  const invalidDateMessage = '请选择晚于当前时间的关机日期和时间'
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
   const updates = window.shutdownApp?.updates
@@ -219,15 +222,17 @@ export default function App() {
     })
   }
 
-  function submit(request: ScheduleRequest, skipWarning: boolean) {
-    void perform(() => window.shutdownApp.start(request, skipWarning), task => {
+  function submit(request: ScheduleRequest, skipWarning: boolean, force: boolean) {
+    void perform(() => window.shutdownApp.start(request, skipWarning, force), task => {
       setTask(task)
       setPending(null)
-      setSnapshot(value => value ? { ...value, preferences: { ...value.preferences, skipWarning } } : value)
+      if (skipWarning && !force) {
+        setSnapshot(value => value ? { ...value, preferences: { ...value.preferences, skipWarning: true } } : value)
+      }
     })
   }
 
-  function prepare() {
+  function prepare(force: boolean) {
     setError(null)
     if (mode === 'countdown' && (!Object.values(duration).every(v => Number.isSafeInteger(v) && v >= 0)
       || durationInSeconds(duration) <= 0)) {
@@ -235,15 +240,15 @@ export default function App() {
       return
     }
     if (mode === 'datetime' && (!date?.isValid() || date.valueOf() <= Date.now())) {
-      setError('请选择晚于当前时间的关机日期和时间')
+      setError(invalidDateMessage)
       return
     }
     const request: ScheduleRequest = mode === 'countdown' ? { mode, ...duration } : { mode, targetAt: date!.valueOf() }
-    if (snapshot?.preferences.skipWarning) {
-      submit(request, true)
+    if (!force && snapshot?.preferences.skipWarning) {
+      submit(request, true, false)
     } else {
       setSkip(false)
-      setPending(request)
+      setPending({ request, force })
     }
   }
 
@@ -261,6 +266,7 @@ export default function App() {
     if (!updates || !availableUpdate || taskActive || updateProgress) return
     const { version } = availableUpdate
     setAvailableUpdate(null)
+    setError(current => current === invalidDateMessage ? null : current)
     showSettings(true)
     setUpdateProgress({ stage: 'downloading', percent: null })
     setUpdateStatus(null)
@@ -304,11 +310,17 @@ export default function App() {
             taskActive={taskActive}
 
             onModeChange={value => {
+              if (settings || value !== mode) {
+                setError(current => current === invalidDateMessage ? null : current)
+              }
               setMode(value)
               showSettings(false)
             }}
 
-            onSettings={() => showSettings(true)}
+            onSettings={() => {
+              setError(current => current === invalidDateMessage ? null : current)
+              showSettings(true)
+            }}
           />
           <main className="app-main">
             <div className="main-content mx-auto flex w-full max-w-[740px] flex-col">
@@ -321,6 +333,9 @@ export default function App() {
                   preferences={snapshot?.preferences}
                   busy={busy}
                   closeBehaviorDraft={closeBehaviorDraft}
+                  onOpenLogs={isTauri() ? () => void invoke('open_log_directory').catch(error => {
+                    Modal.error({ title: '无法打开日志目录', content: String(error) })
+                  }) : undefined}
                   onRestoreWarning={() => void perform(() => window.shutdownApp.restoreWarning(), setPreferences)}
                   onCloseBehaviorChange={changeCloseBehavior}
                   onThemeChange={value => void perform(() => window.shutdownApp.setAppTheme(value), setPreferences)}
@@ -337,11 +352,22 @@ export default function App() {
                 <SchedulePanel
                   mode={mode}
                   duration={duration}
+                  history={snapshot?.preferences.countdownHistory}
+                  presets={mode === 'countdown' ? snapshot?.preferences.countdownPresets : snapshot?.preferences.datetimePresets}
+                  onCountdownEdit={async (edit: CountdownEdit) => {
+                    const result = await call<Preferences>('edit_countdown', { edit })
+                    if (result.ok) {
+                      setPreferences(result.value)
+                    }
+                    return result
+                  }}
+                  onDurationSelect={setDuration}
                   date={date}
                   now={now}
                   taskActive={taskActive}
                   executing={executing}
                   targetAt={targetAt}
+                  force={activeTask?.task?.force ?? false}
                   busy={busy}
                   ready={snapshot !== null}
                   onDurationChange={(key, value) => setDuration(old => ({ ...old, [key]: value }))}
@@ -355,6 +381,7 @@ export default function App() {
         </div>
         <AppDialogs
           warningOpen={pending !== null}
+          force={pending?.force ?? false}
           skip={skip}
           exit={exit}
           closePrompt={closePrompt}
@@ -373,7 +400,7 @@ export default function App() {
 
           onWarningConfirm={() => {
             if (pending && !busy) {
-              submit(pending, skip)
+              submit(pending.request, skip && !pending.force, pending.force)
             }
           }}
 

@@ -1,0 +1,184 @@
+import { useState } from 'react'
+import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
+import { Alert, Button, InputNumber, Popover, Select } from 'antd'
+import type { CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
+import RemovableDurationButton from './RemovableDurationButton'
+import { durationInSeconds, formatRemainingTime, type Duration } from '../utils/scheduleTime'
+
+const emptyDuration: Duration = { hours: 0, minutes: 0, seconds: 0 }
+
+export const durationFields = [
+  { key: 'hours', label: '小时', shortLabel: '时' },
+  { key: 'minutes', label: '分钟', shortLabel: '分' },
+  { key: 'seconds', label: '秒', shortLabel: '秒' }
+] as const
+
+type SchedulePresetsProps = {
+  mode: ScheduleRequest['mode']
+  presets?: number[]
+  history?: number[]
+  ready: boolean
+  onEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
+  onSelect: (seconds: number) => void
+}
+
+export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect }: SchedulePresetsProps) {
+  const [presetOpen, setPresetOpen] = useState(false)
+  const [presetDraft, setPresetDraft] = useState(emptyDuration)
+  const [day, setDay] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const [editError, setEditError] = useState('')
+  const scheduled = mode === 'datetime'
+  const modeLabel = scheduled ? '定时关机' : '倒计时'
+  const presetEntries = scheduled
+    ? (presets ?? [43200, 64800, 86400]).filter(seconds => seconds >= 0)
+    : (presets ?? [1800, 3600, 7200]).filter(seconds => seconds > 0)
+  const historyEntries = (history ?? []).filter(seconds => seconds > 0)
+
+  function label(seconds: number) {
+    if (scheduled) {
+      const time = formatRemainingTime((seconds % 86400) * 1000, 0)
+      return `${seconds < 86400 ? '今日' : '明日'} ${seconds % 60 === 0 ? time.slice(0, 5) : time}`
+    }
+    if (seconds % 3600 === 0) return `${seconds / 3600} 小时`
+    if (seconds < 3600 && seconds % 60 === 0) return `${seconds / 60} 分钟`
+    return formatRemainingTime(seconds * 1000, 0)
+  }
+
+  async function editCountdown(edit: CountdownEdit) {
+    setEditing(true)
+    setEditError('')
+    try {
+      const result = await onEdit(edit)
+      if (!result.ok) {
+        setEditError(result.error)
+      } else if (edit.action === 'addPreset') {
+        setPresetOpen(false)
+      }
+    } finally {
+      setEditing(false)
+    }
+  }
+
+  return (
+    <div className="mt-4 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${modeLabel}预设`}>
+        <span className="text-xs text-(--muted-text)">预设</span>
+        {presetEntries.map(seconds => (
+          <RemovableDurationButton
+            key={seconds}
+            removeLabel={`删除预设 ${label(seconds)}`}
+            disabled={editing || !ready}
+            onSelect={() => onSelect(seconds)}
+            onRemove={() => void editCountdown({ action: 'removePreset', mode, seconds })}
+          >
+            {label(seconds)}
+          </RemovableDurationButton>
+        ))}
+        {presetEntries.length < 5 && (
+          <Popover
+            title={`新增${modeLabel}预设`}
+            trigger="click"
+            placement="bottomLeft"
+            open={presetOpen}
+            onOpenChange={open => {
+              if (editing) return
+              setPresetOpen(open)
+              setEditError('')
+              if (open) {
+                setPresetDraft(emptyDuration)
+                setDay(0)
+              }
+            }}
+            content={(
+              <form
+                onSubmit={event => {
+                  event.preventDefault()
+                  if (editing) return
+                  const seconds = durationInSeconds(presetDraft)
+                  const validFields = Object.values(presetDraft)
+                    .every(value => Number.isSafeInteger(value) && value >= 0)
+                  if (!validFields || !Number.isSafeInteger(seconds)
+                    || (scheduled ? presetDraft.hours > 23 : seconds <= 0)
+                    || presetDraft.minutes > 59 || presetDraft.seconds > 59) {
+                    setEditError(scheduled ? '请输入有效的预设时间' : '请输入有效的预设时长')
+                    return
+                  }
+                  void editCountdown({ action: 'addPreset', mode, seconds: seconds + day * 86400 })
+                }}
+              >
+                <div className="mb-3 flex gap-2">
+                  {scheduled && (
+                    <div className="flex flex-col gap-1 text-xs">
+                      <span>日期</span>
+                      <Select<number>
+                        className="w-[72px]"
+                        size="small"
+                        aria-label="预设日期"
+                        options={[{ label: '今日', value: 0 }, { label: '明日', value: 1 }]}
+                        value={day}
+                        onChange={setDay}
+                        getPopupContainer={trigger => trigger.parentElement!}
+                      />
+                    </div>
+                  )}
+                  {durationFields.map(({ key, label, shortLabel }) => (
+                    <label className="flex flex-col gap-1 text-xs" key={key}>
+                      {scheduled ? shortLabel : label}
+                      <InputNumber
+                        className="w-16"
+                        size="small"
+                        min={0}
+                        max={key === 'hours' ? (scheduled ? 23 : undefined) : 59}
+                        precision={0}
+                        aria-label={`预设${scheduled ? shortLabel : label}`}
+                        value={presetDraft[key]}
+                        onChange={value => setPresetDraft(current => ({ ...current, [key]: value ?? 0 }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+                {editError && (
+                  <div className="mb-3">
+                    <Alert type="error" title={editError} />
+                  </div>
+                )}
+                <Button size="small" type="primary" htmlType="submit" loading={editing}>保存预设</Button>
+              </form>
+            )}
+          >
+            <Button size="small" aria-label="添加预设" icon={<PlusOutlined />} disabled={!ready || editing} />
+          </Popover>
+        )}
+      </div>
+      {historyEntries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="倒计时历史">
+          <span className="text-xs text-(--muted-text)">最近使用</span>
+          {historyEntries.map(seconds => (
+            <RemovableDurationButton
+              key={seconds}
+              removeLabel={`删除历史 ${formatRemainingTime(seconds * 1000, 0)}`}
+              disabled={editing || !ready}
+              onSelect={() => onSelect(seconds)}
+              onRemove={() => void editCountdown({ action: 'removeHistory', seconds })}
+            >
+              {formatRemainingTime(seconds * 1000, 0)}
+            </RemovableDurationButton>
+          ))}
+          <Button
+            size="small"
+            type="text"
+            danger
+            style={{ width: 20, minWidth: 20, height: 20, padding: 0 }}
+            title="清空最近使用"
+            aria-label="清空最近使用"
+            icon={<CloseOutlined style={{ fontSize: 10 }} />}
+            disabled={editing || !ready}
+            onClick={() => void editCountdown({ action: 'clearHistory' })}
+          />
+        </div>
+      )}
+      {!presetOpen && editError && <Alert type="error" title={editError} />}
+    </div>
+  )
+}

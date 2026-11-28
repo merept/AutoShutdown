@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{now, publish, Desktop};
+use crate::{now, publish, reminders, scheduler::shutdown_label, Desktop};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 const TIMER_ID: usize = 0x4155;
@@ -73,16 +73,34 @@ unsafe extern "system" fn window_proc(
             (WM_POWERBROADCAST, reason) if reason == PBT_APMRESUMEAUTOMATIC as usize => {
                 let missed = desktop.state.lock().unwrap().scheduler.resume(now());
                 if missed {
-                    publish(app);
+                    reminders::hide(app);
+                    reminders::log(app, "task_missed reason=sleep");
+                    if let Some(message) = publish(app).task.message {
+                        reminders::notify(app, &message);
+                    }
                 }
             }
             (WM_TIMER, TIMER_ID) => {
-                let due = desktop.state.lock().unwrap().scheduler.tick(now());
+                let (due, reminder, force) = {
+                    let mut state = desktop.state.lock().unwrap();
+                    let current_time = now();
+                    (
+                        state.scheduler.tick(current_time),
+                        state.scheduler.reminder(current_time),
+                        state.scheduler.is_forced(),
+                    )
+                };
+                if let Some(reminder) = reminder {
+                    reminders::present(app, reminder, force);
+                }
                 if due {
+                    reminders::hide(app);
+                    reminders::log(app, &format!("task_executing force={force}"));
                     publish(app);
 
                     std::thread::spawn(move || {
-                        if let Err(message) = execute_shutdown() {
+                        if let Err(message) = execute_shutdown(force) {
+                            reminders::log(app, &format!("task_execution_error error={message}"));
                             let _ = app.run_on_main_thread(move || {
                                 app.state::<Desktop>()
                                     .state
@@ -92,6 +110,8 @@ unsafe extern "system" fn window_proc(
                                     .execution_error(message);
                                 publish(app);
                             });
+                        } else {
+                            reminders::log(app, "task_execution_accepted");
                         }
                     });
                 }
@@ -107,9 +127,10 @@ unsafe extern "system" fn window_proc(
 }
 
 #[cfg(all(feature = "real-shutdown", not(debug_assertions)))]
-fn execute_shutdown() -> Result<(), String> {
+fn execute_shutdown(force: bool) -> Result<(), String> {
+    let shutdown = shutdown_label(force);
     if tauri::is_dev() {
-        return Err("模拟关机已触发，电脑仍在运行。".into());
+        return Err(format!("模拟{shutdown}已触发，电脑仍在运行。"));
     }
     use std::{
         ffi::OsString,
@@ -128,7 +149,7 @@ fn execute_shutdown() -> Result<(), String> {
     }
     let executable = PathBuf::from(OsString::from_wide(&directory[..length])).join("shutdown.exe");
     let status = Command::new(executable)
-        .args(["/s", "/f", "/t", "0"])
+        .args(shutdown_args(force))
         .creation_flags(0x08000000)
         .status()
         .map_err(|error| format!("无法启动 Windows 关机命令：{error}"))?;
@@ -136,13 +157,33 @@ fn execute_shutdown() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "Windows 未接受关机请求（退出码 {}）。",
+            "Windows 未接受{shutdown}请求（退出码 {}）。",
             status.code().unwrap_or(-1)
         ))
     }
 }
 
 #[cfg(not(all(feature = "real-shutdown", not(debug_assertions))))]
-fn execute_shutdown() -> Result<(), String> {
-    Err("模拟关机已触发，电脑仍在运行。".into())
+fn execute_shutdown(force: bool) -> Result<(), String> {
+    Err(format!("模拟{}已触发，电脑仍在运行。", shutdown_label(force)))
+}
+
+#[cfg(any(test, all(feature = "real-shutdown", not(debug_assertions))))]
+fn shutdown_args(force: bool) -> &'static [&'static str] {
+    if force {
+        &["/s", "/t", "0", "/f"]
+    } else {
+        &["/s", "/t", "0"]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shutdown_args;
+
+    #[test]
+    fn only_forced_shutdown_includes_force_flag() {
+        assert_eq!(shutdown_args(false), ["/s", "/t", "0"]);
+        assert_eq!(shutdown_args(true), ["/s", "/t", "0", "/f"]);
+    }
 }
