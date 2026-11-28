@@ -1,5 +1,5 @@
-import { Button, Checkbox, Radio, Select } from 'antd'
-import type { AppTheme, CloseBehavior, Preferences } from '../../../shared/contracts'
+import { Alert, Button, Checkbox, Progress, Radio, Select } from 'antd'
+import type { AppTheme, CloseBehavior, Preferences, UpdateProgress } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
 
 const themeOptions: { label: string; value: AppTheme }[] = [
@@ -24,6 +24,8 @@ type SettingsPanelProps = {
   updateControls?: {
     checking: boolean
     status: string | null
+    progress: UpdateProgress | null
+    installError: string | null
     onCheck: () => void
     onStartupChange: (enabled: boolean) => void
   }
@@ -38,6 +40,8 @@ export default function SettingsPanel({
   onThemeChange,
   updateControls
 }: SettingsPanelProps) {
+  const progress = updateControls?.progress
+  const percent = progress?.stage === 'installing' ? 100 : progress?.percent ?? undefined
   return (
     <section className="mode-panel settings-panel" aria-labelledby="settings-title">
       <h1 id="settings-title">设置</h1>
@@ -86,7 +90,7 @@ export default function SettingsPanel({
           <span className="settings-version">版本 {(import.meta.env.DEV && import.meta.env.VITE_MOCK_UPDATE_VERSION) || version}</span>
           {updateControls && (
             <>
-              <Button size="small" loading={updateControls.checking} onClick={updateControls.onCheck}>
+              <Button size="small" loading={updateControls.checking} disabled={!!progress} onClick={updateControls.onCheck}>
                 检查更新
               </Button>
               <Checkbox
@@ -99,6 +103,20 @@ export default function SettingsPanel({
             </>
           )}
         </div>
+        {progress && (
+          <div className="mt-2">
+            <p role="status">{progress.stage === 'installing' ? '正在安装更新…' : '正在下载更新…'}</p>
+            <Progress
+              aria-label="更新进度"
+              aria-valuenow={percent}
+              size="small"
+              percent={percent}
+              status="active"
+              showInfo={progress.stage === 'downloading' && percent !== undefined}
+            />
+          </div>
+        )}
+        {updateControls?.installError && <Alert className="mt-2" type="error" showIcon title={updateControls.installError} />}
         {updateControls?.status && <p role="status">{updateControls.status}</p>}
         <p>© {new Date().getFullYear()} {author}</p>
       </div>

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import './setup'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ConfigProvider } from 'antd'
 import App from '../src/renderer/src/App'
 import type { AppSnapshot, ShutdownAppAPI } from '../src/shared/contracts'
 let api: ShutdownAppAPI
@@ -50,7 +51,41 @@ it('手动检查在弹窗显示更新说明，并按版本号请求安装', asyn
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
   expect(prompt.getByRole('region', { name: '更新内容' })).toHaveTextContent(notes, { normalizeWhitespace: false })
   await user.click(prompt.getByRole('button', { name: '下载并安装' }))
-  expect(api.updates.install).toHaveBeenCalledWith('1.0.0')
+  expect(api.updates.install).toHaveBeenCalledWith('1.0.0', expect.any(Function))
+})
+
+it('从启动更新弹窗安装时立即切换到关于区，并显示下载进度和失败原因', async () => {
+  value.preferences.checkForUpdatesOnStartup = true
+  vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: null } })
+  let finishInstall!: (result: Awaited<ReturnType<ShutdownAppAPI['updates']['install']>>) => void
+
+  vi.mocked(api.updates.install).mockImplementationOnce(() => new Promise(resolve => {
+    finishInstall = resolve
+  }))
+
+  const user = userEvent.setup()
+  render(<ConfigProvider theme={{ token: { motion: false } }}><App /></ConfigProvider>)
+  const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
+  await user.click(prompt.getByRole('button', { name: '下载并安装' }))
+
+  expect(screen.getByRole('heading', { name: '设置' })).toBeVisible()
+  const progress = screen.getByRole('progressbar', { name: '更新进度' })
+  expect(progress).not.toHaveAttribute('aria-valuenow')
+  const check = screen.getByRole('button', { name: '检查更新' })
+  expect(check).toBeDisabled()
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '发现新版本 1.0.0' })).not.toBeInTheDocument())
+
+  const [, report] = vi.mocked(api.updates.install).mock.calls[0]
+  act(() => report({ stage: 'downloading', percent: 45 }))
+  expect(progress).toHaveAttribute('aria-valuenow', '45')
+  expect(screen.getByText('45%')).toBeVisible()
+
+  act(() => report({ stage: 'installing' }))
+  expect(screen.getByText('正在安装更新…')).toBeVisible()
+  await act(async () => finishInstall({ ok: false, error: '安装更新失败。' }))
+  expect(screen.queryByRole('progressbar', { name: '更新进度' })).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('安装更新失败。')
+  expect(check).toBeEnabled()
 })
 
 it.each([null, ' \n '])('启动检查兼容无有效更新说明的清单（%j）', async notes => {

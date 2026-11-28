@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSy
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { delimiter, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const env = { ...process.env }
 const args = process.argv.slice(2)
@@ -100,7 +101,7 @@ if (mockUpdate) {
     rmdirSync(temp)
   }
 
-  updateServer = createHttpServer((request, response) => {
+  updateServer = createHttpServer(async (request, response) => {
     if (request.url === '/latest.json') {
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({
@@ -110,7 +111,13 @@ if (mockUpdate) {
       }))
     } else if (request.url === `/${name}`) {
       response.setHeader('Content-Type', 'application/octet-stream')
-      response.end(bytes)
+      response.setHeader('Content-Length', bytes.length)
+      const chunkSize = Math.ceil(bytes.length / 20)
+      for (let offset = 0; offset < bytes.length && !response.destroyed; offset += chunkSize) {
+        response.write(bytes.subarray(offset, offset + chunkSize))
+        await delay(150)
+      }
+      response.end()
     } else {
       response.writeHead(404).end()
     }

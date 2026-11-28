@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { AppSnapshot, Result, ShutdownAppAPI } from '../../shared/contracts'
 
@@ -31,7 +31,7 @@ export function createTauriAPI(): ShutdownAppAPI {
   return {
     updates: {
       check: () => call('check_for_update'),
-      install: version => call('install_update', { version }),
+      install: (version, onProgress) => call('install_update', { version, onProgress: new Channel(onProgress) }),
       setCheckOnStartup: enabled => call('set_check_for_updates_on_startup', { enabled })
     },
 

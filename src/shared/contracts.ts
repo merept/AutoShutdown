@@ -21,10 +21,11 @@ export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 export type AvailableUpdate = { version: string; notes: string | null }
+export type UpdateProgress = { stage: 'downloading'; percent: number | null } | { stage: 'installing' }
 export interface ShutdownAppAPI {
   updates: {
     check(): Promise<Result<AvailableUpdate | null>>
-    install(version: string): Promise<Result<null>>
+    install(version: string, onProgress: (progress: UpdateProgress) => void): Promise<Result<null>>
     setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
   }
   getSnapshot(): Promise<Result<AppSnapshot>>

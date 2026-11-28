@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, ConfigProvider, Modal, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, Preferences, Result, ScheduleRequest, TaskSnapshot, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, Preferences, Result, ScheduleRequest, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
 import SchedulePanel from './components/SchedulePanel'
 import SettingsPanel from './components/SettingsPanel'
@@ -46,7 +46,7 @@ export default function App() {
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null)
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
-  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null)
   const [installError, setInstallError] = useState<string | null>(null)
   const startupCheckHandled = useRef(false)
 
@@ -55,6 +55,7 @@ export default function App() {
     setCheckingUpdate(true)
     if (manual) {
       setUpdateStatus(null)
+      setInstallError(null)
     }
     try {
       const result = await updates.check()
@@ -257,20 +258,22 @@ export default function App() {
   const updateNotes = availableUpdate?.notes?.trim()
 
   async function installUpdate() {
-    if (!updates || !availableUpdate || taskActive || installingUpdate) return
-    setInstallingUpdate(true)
+    if (!updates || !availableUpdate || taskActive || updateProgress) return
+    const { version } = availableUpdate
+    setAvailableUpdate(null)
+    showSettings(true)
+    setUpdateProgress({ stage: 'downloading', percent: null })
+    setUpdateStatus(null)
     setInstallError(null)
     try {
-      const result = await updates.install(availableUpdate.version)
-      if (result.ok) {
-        setAvailableUpdate(null)
-      } else {
+      const result = await updates.install(version, progress => setUpdateProgress(current => current && progress))
+      if (!result.ok) {
         setInstallError(result.error)
       }
     } catch {
       setInstallError('安装更新失败，请稍后重试。')
     } finally {
-      setInstallingUpdate(false)
+      setUpdateProgress(null)
     }
   }
 
@@ -324,6 +327,8 @@ export default function App() {
                   updateControls={updates && {
                     checking: checkingUpdate,
                     status: updateStatus,
+                    progress: updateProgress,
+                    installError,
                     onCheck: () => void checkForUpdate(true),
                     onStartupChange: enabled => void perform(() => updates.setCheckOnStartup(enabled), setPreferences)
                   }}
@@ -399,19 +404,8 @@ export default function App() {
           open={availableUpdate !== null}
           okText="下载并安装"
           cancelText="稍后"
-          confirmLoading={installingUpdate}
           okButtonProps={{ disabled: taskActive || snapshot === null }}
-          cancelButtonProps={{ disabled: installingUpdate }}
-          closable={!installingUpdate}
-          keyboard={!installingUpdate}
-          mask={{ closable: !installingUpdate }}
-
-          onCancel={() => {
-            if (!installingUpdate) {
-              setAvailableUpdate(null)
-            }
-          }}
-
+          onCancel={() => setAvailableUpdate(null)}
           onOk={() => void installUpdate()}
         >
           {updateNotes && (
@@ -421,7 +415,6 @@ export default function App() {
             </section>
           )}
           <p>{taskActive ? '请在关机任务结束后再安装更新。' : '安装时 AutoShutdown 会退出，更新完成后会重新打开。'}</p>
-          {installError && <Alert type="error" showIcon title={installError} />}
         </Modal>
       </div>
     </ConfigProvider>
