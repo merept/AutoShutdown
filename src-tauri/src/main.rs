@@ -69,11 +69,13 @@ impl Preferences {
 
     fn save(self, path: &Path) -> Result<(), String> {
         let temp = path.with_extension("tmp");
+
         let result = (|| -> std::io::Result<()> {
             fs::create_dir_all(path.parent().expect("preferences directory"))?;
             fs::write(&temp, serde_json::to_vec(&self)?)?;
             fs::rename(&temp, path)
         })();
+
         result.map_err(|error| {
             let _ = fs::remove_file(temp);
             format!("无法保存设置，请检查用户数据目录权限。{error}")
@@ -541,7 +543,8 @@ fn main() {
                         let _ = cancel(app.clone());
                     }
                     "exit" => request_exit(app),
-                    _ => {}
+                    _ => {
+                    }
                 })
                 .on_tray_icon_event(|tray, event| {
                     if matches!(
@@ -559,6 +562,7 @@ fn main() {
                 eprintln!("托盘创建失败：{error}");
             }
             windows::attach(handle, &window)?;
+
             window.on_window_event({
                 let handle = handle.clone();
                 move |event| match event {
@@ -569,9 +573,11 @@ fn main() {
                     WindowEvent::Resized(_) => {
                         publish(&handle);
                     }
-                    _ => {}
+                    _ => {
+                    }
                 }
             });
+
             publish(handle);
             window.show()?;
             Ok(())

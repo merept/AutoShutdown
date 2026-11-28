@@ -6,7 +6,9 @@ import App from './App'
 import { isTauri } from '@tauri-apps/api/core'
 import { createTauriAPI } from './tauri'
 import './style.css'
-if (isTauri()) window.shutdownApp = createTauriAPI()
+if (isTauri()) {
+  window.shutdownApp = createTauriAPI()
+}
 dayjs.locale('zh-cn')
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode><App /></React.StrictMode>

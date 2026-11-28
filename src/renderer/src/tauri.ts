@@ -16,10 +16,15 @@ export function createTauriAPI(): ShutdownAppAPI {
   function subscribe<T>(event: string, listener: (payload: T) => void) {
     const registration = listen<T>(event, ({ payload }) => listener(payload))
     subscriptions.add(registration)
-    void registration.then(() => subscriptions.delete(registration), () => {})
+
+    void registration.then(() => subscriptions.delete(registration), () => {
+    })
+
     return () => {
       subscriptions.delete(registration)
-      void registration.then(dispose => dispose(), () => {})
+
+      void registration.then(dispose => dispose(), () => {
+      })
     }
   }
 
@@ -29,10 +34,12 @@ export function createTauriAPI(): ShutdownAppAPI {
       install: version => call('install_update', { version }),
       setCheckOnStartup: enabled => call('set_check_for_updates_on_startup', { enabled })
     },
+
     async getSnapshot() {
       await Promise.all(subscriptions)
       return call('snapshot')
     },
+
     start: (request, skipWarning) => call('start', { request, skipWarning }),
     cancel: () => call('cancel'),
     restoreWarning: () => call('restore_warning'),

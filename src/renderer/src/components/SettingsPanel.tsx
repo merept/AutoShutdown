@@ -83,7 +83,7 @@ export default function SettingsPanel({
       <div className="settings-row">
         <h2>关于</h2>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="settings-version">版本 {version}</span>
+          <span className="settings-version">版本 {(import.meta.env.DEV && import.meta.env.VITE_MOCK_UPDATE_VERSION) || version}</span>
           {updateControls && (
             <>
               <Button size="small" loading={updateControls.checking} onClick={updateControls.onCheck}>

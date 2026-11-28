@@ -16,18 +16,21 @@ const executable = resolve(appDir, 'AutoShutdown-preview.exe')
 const index = resolve(appDir, 'resources/frontend/index.html')
 const html = await readFile(index, 'utf8')
 await writeFile(index, html.replace('</head>', '<meta name="tauri-smoke" content="external-frontend"></head>'))
+
 const port = await new Promise((resolve, reject) => {
   const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
     const { port } = server.address()
     server.close(error => error ? reject(error) : resolve(port))
   })
 })
+
 const env = {
   ...process.env,
   WEBVIEW2_USER_DATA_FOLDER: profile,
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`
 }
 const application = spawn(executable, [], { env })
+
 const launch = Promise.race([
   new Promise((_, reject) => application.once('error', reject).once('exit', code => reject(new Error(`预览版过早退出（${code}）`)))),
   (async () => {
@@ -35,7 +38,8 @@ const launch = Promise.race([
     for (let i = 0; i < 60; i++) {
       try {
         if ((await fetch(`${endpoint}/json/version`)).ok) return await chromium.connectOverCDP(endpoint, { timeout: 5000 })
-      } catch {}
+      } catch {
+      }
       await delay(250)
     }
     throw new Error('无法连接预览版的 WebView2')
@@ -55,7 +59,13 @@ try {
   const page = findPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  page.on('console', entry => { if (entry.type() === 'error') errors.push(entry.text()) })
+
+  page.on('console', entry => {
+    if (entry.type() === 'error') {
+      errors.push(entry.text())
+    }
+  })
+
   const button = name => page.getByRole('button', { name, exact: true })
   const capture = name => page.screenshot({ path: `${output}/${name}.png`, animations: 'disabled' })
   const snapshot = () => page.evaluate(() => window.shutdownApp.getSnapshot())
@@ -130,7 +140,9 @@ try {
     await expect.poll(isVisible).toBe(true)
     assert.equal((await snapshot()).value.task.status, 'running')
   } finally {
-    if (second.exitCode === null) second.kill()
+    if (second.exitCode === null) {
+      second.kill()
+    }
   }
   await button('取消关机任务').click()
   await expect(button('开始关机任务')).toBeEnabled()
@@ -194,15 +206,28 @@ try {
   await expect(page.getByRole('dialog', { name: '结束关机任务？' })).toBeVisible()
   assert.equal((await snapshot()).value.preferences.closeBehavior, 'exit')
   const exited = new Promise(resolve => application.once('exit', resolve))
-  await button('退出').click().catch(error => { if (!page.isClosed()) throw error })
+
+  await button('退出').click().catch(error => {
+    if (!page.isClosed()) {
+      throw error
+    }
+  })
+
   assert.equal(await Promise.race([exited, delay(5000, 'timeout')]), 0)
   assert.deepEqual(errors, [])
   console.log('PASS: WebView2 界面、设置、两种输入框焦点、关机提醒、窗口询问和二次确认、托盘恢复、模拟到期与休眠处理。')
 } catch (error) {
   const page = browser?.contexts().flatMap(context => context.pages()).find(page => page.url().startsWith('http://tauri.localhost'))
-  if (page) console.error(await page.locator('body').innerText().catch(() => ''))
+  if (page) {
+    console.error(await page.locator('body').innerText().catch(() => ''))
+  }
   throw error
 } finally {
-  if (browser) await browser.close().catch(() => {})
-  if (application.exitCode === null) application.kill()
+  if (browser) {
+    await browser.close().catch(() => {
+    })
+  }
+  if (application.exitCode === null) {
+    application.kill()
+  }
 }

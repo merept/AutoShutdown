@@ -20,9 +20,10 @@ export type Preferences = {
 export type WindowState = { maximized: boolean }
 export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+export type AvailableUpdate = { version: string; notes: string | null }
 export interface ShutdownAppAPI {
   updates: {
-    check(): Promise<Result<string | null>>
+    check(): Promise<Result<AvailableUpdate | null>>
     install(version: string): Promise<Result<null>>
     setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
   }

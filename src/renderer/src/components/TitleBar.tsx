@@ -14,7 +14,9 @@ export default function TitleBar({ state, onError, onClose }: TitleBarProps) {
   async function action(value: 'minimize' | 'toggleMaximize') {
     try {
       const result = await window.shutdownApp.windowAction(value)
-      if (!result.ok) onError(result.error)
+      if (!result.ok) {
+        onError(result.error)
+      }
     } catch {
       onError('窗口操作失败，请重试')
     }

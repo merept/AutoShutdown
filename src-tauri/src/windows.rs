@@ -35,9 +35,13 @@ pub fn attach(app: &AppHandle, window: &WebviewWindow) -> Result<(), Box<dyn std
     let hwnd = window.hwnd()?.0 as HWND;
     let _ = APP.set(app.clone());
     // WM_TIMER has lower priority than window power messages, so resume is processed first.
-    let subclass = unsafe { SetWindowSubclass(hwnd, Some(window_proc), TIMER_ID, 0) };
+    let subclass = unsafe {
+        SetWindowSubclass(hwnd, Some(window_proc), TIMER_ID, 0)
+    };
     eprintln!("dbg subclass={subclass} err={}", io::Error::last_os_error());
-    let timer = unsafe { SetTimer(hwnd, TIMER_ID, 250, None) };
+    let timer = unsafe {
+        SetTimer(hwnd, TIMER_ID, 250, None)
+    };
     eprintln!("dbg timer={timer} err={}", io::Error::last_os_error());
     if subclass == 0 || timer == 0 {
         return Err(io::Error::last_os_error().into());
@@ -76,6 +80,7 @@ unsafe extern "system" fn window_proc(
                 let due = desktop.state.lock().unwrap().scheduler.tick(now());
                 if due {
                     publish(app);
+
                     std::thread::spawn(move || {
                         if let Err(message) = execute_shutdown() {
                             let _ = app.run_on_main_thread(move || {
@@ -92,10 +97,13 @@ unsafe extern "system" fn window_proc(
                 }
                 return 0;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
-    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    unsafe {
+        DefSubclassProc(hwnd, message, wparam, lparam)
+    }
 }
 
 #[cfg(all(feature = "real-shutdown", not(debug_assertions)))]
@@ -112,8 +120,9 @@ fn execute_shutdown() -> Result<(), String> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
     let mut directory = [0u16; 32768];
-    let length =
-        unsafe { GetSystemDirectoryW(directory.as_mut_ptr(), directory.len() as u32) } as usize;
+    let length = unsafe {
+        GetSystemDirectoryW(directory.as_mut_ptr(), directory.len() as u32)
+    } as usize;
     if length == 0 || length >= directory.len() {
         return Err("无法定位 Windows 系统目录，关机请求未提交。".into());
     }

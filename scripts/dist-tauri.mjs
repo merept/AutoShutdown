@@ -14,8 +14,12 @@ const releaseUrl = 'https://github.com/merept/AutoShutdown/releases'
 
 function tauri(args) {
   const result = spawnSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', ...args], { stdio: 'inherit' })
-  if (result.error) throw result.error
-  if (result.status !== 0) process.exit(result.status ?? 1)
+  if (result.error) {
+    throw result.error
+  }
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1)
+  }
 }
 
 mkdirSync(output, { recursive: true })
@@ -32,6 +36,12 @@ if (process.argv.includes('--preview')) {
 }
 
 const signed = process.argv.includes('--signed')
+const notesFlag = process.argv.indexOf('--notes-file')
+const notesPath = process.argv[notesFlag + 1]
+if (notesFlag !== -1 && (!signed || !notesPath || notesPath.startsWith('--'))) {
+  throw new Error('Use --notes-file <path> with --signed.')
+}
+const notes = notesFlag === -1 ? '' : readFileSync(notesPath, 'utf8').trim()
 const installerDir = signed ? `${output}/signed/${version}` : output
 const installer = `${productName}_${version}_x64_setup.exe`
 const offlineInstaller = `${productName}_${version}_x64_WebView2_setup.exe`
@@ -62,6 +72,7 @@ copyFileSync(source, `${installerDir}/${offlineInstaller}`)
 if (signature !== null) {
   const manifest = {
     version,
+    ...(notes ? { notes } : {}),
     platforms: {
       'windows-x86_64': { signature, url: `${releaseUrl}/download/v${version}/${installer}` }
     }

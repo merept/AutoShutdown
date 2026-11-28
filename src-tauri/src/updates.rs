@@ -1,8 +1,15 @@
+use serde::Serialize;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use crate::Desktop;
+
+#[derive(Serialize)]
+pub(crate) struct AvailableUpdate {
+    version: String,
+    notes: Option<String>,
+}
 
 async fn available_update(app: &AppHandle) -> Result<Option<Update>, String> {
     let updater = app
@@ -21,8 +28,11 @@ async fn available_update(app: &AppHandle) -> Result<Option<Update>, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
-    Ok(available_update(&app).await?.map(|update| update.version))
+pub(crate) async fn check_for_update(app: AppHandle) -> Result<Option<AvailableUpdate>, String> {
+    Ok(available_update(&app).await?.map(|update| AvailableUpdate {
+        version: update.version,
+        notes: update.body,
+    }))
 }
 
 #[tauri::command]
@@ -41,7 +51,12 @@ pub(crate) async fn install_update(app: AppHandle, version: String) -> Result<()
     let mut update = update;
     update.timeout = Some(Duration::from_secs(300));
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(
+            |_, _| {
+            },
+            || {
+            },
+        )
         .await
         .map_err(|error| format!("下载或验证更新失败：{error}"))?;
 
