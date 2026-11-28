@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::{ipc::Channel, AppHandle, Manager};
-use tauri_plugin_updater::{Error, Update, UpdaterExt};
+use tauri_plugin_updater::{Config, Error, Update, UpdaterExt};
 
 use crate::Desktop;
 
@@ -19,18 +19,27 @@ pub(crate) enum UpdateProgress {
 }
 
 async fn available_update(app: &AppHandle) -> Result<Option<Update>, String> {
-    let updater = app
-        .updater_builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|error| match error {
-            Error::EmptyEndpoints => "此构建未配置签名更新。".into(),
-            error => format!("无法初始化更新：{error}"),
-        })?;
-    match updater.check().await {
-        Ok(update) => Ok(update),
-        Err(Error::ReleaseNotFound) => Err("暂未发布可用的更新清单。".into()),
-        Err(error) => Err(format!("检查更新失败：{error}")),
+    let Some(config) = app.config().plugins.0.get("updater") else {
+        return Err("此构建未配置签名更新。".into());
+    };
+    let config = Config::deserialize(config).map_err(|error| format!("无法初始化更新：{error}"))?;
+    let mut last_error = Error::EmptyEndpoints;
+    // The plugin can exit its own endpoint loop early if reading a response body fails.
+    for endpoint in config.endpoints {
+        let updater = app
+            .updater_builder()
+            .endpoints(vec![endpoint])
+            .and_then(|builder| builder.timeout(Duration::from_secs(5)).build())
+            .map_err(|error| format!("无法初始化更新：{error}"))?;
+        match updater.check().await {
+            Ok(update) => return Ok(update),
+            Err(error) => last_error = error,
+        }
+    }
+    match last_error {
+        Error::EmptyEndpoints => Err("此构建未配置签名更新。".into()),
+        Error::ReleaseNotFound => Err("暂未发布可用的更新清单。".into()),
+        error => Err(format!("检查更新失败：{error}")),
     }
 }
 

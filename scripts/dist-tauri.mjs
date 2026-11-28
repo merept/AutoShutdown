@@ -11,6 +11,7 @@ const buildDir = resolve(process.env.CARGO_TARGET_DIR ?? 'src-tauri/target', tar
 const source = resolve(buildDir, 'bundle/nsis', bundleName)
 const output = 'release/tauri'
 const releaseUrl = 'https://github.com/merept/AutoShutdown/releases'
+const giteeReleaseUrl = 'https://gitee.com/merept/AutoShutdown/releases'
 
 function tauri(args) {
   const result = spawnSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', ...args], { stdio: 'inherit' })
@@ -56,7 +57,10 @@ if (signed) {
       updater: {
         pubkey,
         requireSignedVersion: true,
-        endpoints: [`${releaseUrl}/latest/download/latest.json`]
+        endpoints: [
+          `${releaseUrl}/latest/download/latest.json`,
+          `${giteeReleaseUrl}/download/latest/latest.json`
+        ]
       }
     }
   }))
@@ -70,12 +74,15 @@ tauri(['bundle', ...options, '--config', 'src-tauri/tauri.offline.conf.json'])
 copyFileSync(source, `${installerDir}/${offlineInstaller}`)
 
 if (signature !== null) {
-  const manifest = {
-    version,
-    ...(notes ? { notes } : {}),
-    platforms: {
-      'windows-x86_64': { signature, url: `${releaseUrl}/download/v${version}/${installer}` }
+  for (const [dir, url] of [[installerDir, releaseUrl], [`${installerDir}/gitee`, giteeReleaseUrl]]) {
+    const manifest = {
+      version,
+      ...(notes ? { notes } : {}),
+      platforms: {
+        'windows-x86_64': { signature, url: `${url}/download/v${version}/${installer}` }
+      }
     }
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(`${dir}/latest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
   }
-  writeFileSync(`${installerDir}/latest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
 }
