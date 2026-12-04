@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{now, publish, reminders, scheduler::shutdown_label, Desktop};
+use crate::{now, publish, reminders, scheduler::{shutdown_label, ResumeOutcome}, Desktop};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 const TIMER_ID: usize = 0x4155;
@@ -71,12 +71,22 @@ unsafe extern "system" fn window_proc(
                 desktop.state.lock().unwrap().scheduler.suspend();
             }
             (WM_POWERBROADCAST, reason) if reason == PBT_APMRESUMEAUTOMATIC as usize => {
-                let missed = desktop.state.lock().unwrap().scheduler.resume(now());
-                if missed {
-                    reminders::hide(app);
-                    reminders::log(app, "task_missed reason=sleep");
-                    if let Some(message) = publish(app).task.message {
-                        reminders::notify(app, &message);
+                let outcome = desktop.state.lock().unwrap().scheduler.resume(now());
+                match outcome {
+                    ResumeOutcome::Unchanged => {
+                    }
+                    ResumeOutcome::Cancelled => {
+                        reminders::hide(app);
+                        reminders::log(app, "task_missed reason=sleep");
+                        if let Some(message) = publish(app).task.message {
+                            reminders::notify(app, &message);
+                        }
+                    }
+                    ResumeOutcome::Execute { force } => dispatch_shutdown(app, force),
+                    ResumeOutcome::Delayed => {
+                        reminders::hide(app);
+                        reminders::log(app, "task_delayed reason=sleep");
+                        publish(app);
                     }
                 }
             }
@@ -94,26 +104,7 @@ unsafe extern "system" fn window_proc(
                     reminders::present(app, reminder, force);
                 }
                 if due {
-                    reminders::hide(app);
-                    reminders::log(app, &format!("task_executing force={force}"));
-                    publish(app);
-
-                    std::thread::spawn(move || {
-                        if let Err(message) = execute_shutdown(force) {
-                            reminders::log(app, &format!("task_execution_error error={message}"));
-                            let _ = app.run_on_main_thread(move || {
-                                app.state::<Desktop>()
-                                    .state
-                                    .lock()
-                                    .unwrap()
-                                    .scheduler
-                                    .execution_error(message);
-                                publish(app);
-                            });
-                        } else {
-                            reminders::log(app, "task_execution_accepted");
-                        }
-                    });
+                    dispatch_shutdown(app, force);
                 }
                 return 0;
             }
@@ -124,6 +115,31 @@ unsafe extern "system" fn window_proc(
     unsafe {
         DefSubclassProc(hwnd, message, wparam, lparam)
     }
+}
+
+fn dispatch_shutdown(app: &AppHandle, force: bool) {
+    reminders::hide(app);
+    reminders::log(app, &format!("task_executing force={force}"));
+    publish(app);
+
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(message) = execute_shutdown(force) {
+            reminders::log(&app, &format!("task_execution_error error={message}"));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                handle.state::<Desktop>()
+                    .state
+                    .lock()
+                    .unwrap()
+                    .scheduler
+                    .execution_error(message);
+                publish(&handle);
+            });
+        } else {
+            reminders::log(&app, "task_execution_accepted");
+        }
+    });
 }
 
 #[cfg(all(feature = "real-shutdown", not(debug_assertions)))]

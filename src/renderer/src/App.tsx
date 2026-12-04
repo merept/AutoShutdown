@@ -3,7 +3,7 @@ import { Alert, ConfigProvider, Modal, theme } from 'antd'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, Preferences, Result, ScheduleRequest, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, Preferences, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
 import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
@@ -13,6 +13,18 @@ import TitleBar from './components/TitleBar'
 import { durationInSeconds, type Duration } from './utils/scheduleTime'
 
 const colorScheme = '(prefers-color-scheme: dark)'
+
+function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean) {
+  const shutdown = force ? '强制关机' : '关机'
+  switch (recovery?.mode) {
+    case 'immediate':
+      return `睡眠期间错过时，恢复后立即${shutdown}。`
+    case 'delay':
+      return `睡眠期间错过时，恢复后 ${recovery.delayMinutes} 分钟${shutdown}。`
+    default:
+      return '睡眠期间错过时，恢复后取消任务。'
+  }
+}
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null)
@@ -360,6 +372,7 @@ export default function App() {
                   onRestoreWarning={() => void perform(() => window.shutdownApp.restoreWarning(), setPreferences)}
                   onCloseBehaviorChange={changeCloseBehavior}
                   onThemeChange={value => void perform(() => window.shutdownApp.setAppTheme(value), setPreferences)}
+                  onSleepRecoveryChange={recovery => void perform(() => window.shutdownApp.setSleepRecovery(recovery), setPreferences)}
                   updateControls={updates && {
                     checking: checkingUpdate,
                     status: updateStatus,
@@ -389,6 +402,7 @@ export default function App() {
                   executing={executing}
                   targetAt={targetAt}
                   force={activeTask?.task?.force ?? false}
+                  recoverySummary={describeSleepRecovery(activeTask?.task?.sleepRecovery, activeTask?.task?.force)}
                   busy={busy}
                   ready={snapshot !== null}
                   onDurationChange={(key, value) => changeDuration({ ...duration, [key]: value })}
@@ -403,6 +417,7 @@ export default function App() {
         <AppDialogs
           warningOpen={pending !== null}
           force={pending?.force ?? false}
+          recoverySummary={describeSleepRecovery(snapshot?.preferences.sleepRecovery, pending?.force)}
           skip={skip}
           exit={exit}
           closePrompt={closePrompt}

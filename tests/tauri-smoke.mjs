@@ -12,6 +12,7 @@ await mkdir(output, { recursive: true })
 const profile = await mkdtemp(resolve('.test-tmp/webview2-'))
 const appDir = await mkdtemp(resolve('.test-tmp/tauri-install-layout-'))
 await cp(process.argv[2] ?? `${output}/preview`, appDir, { recursive: true })
+await writeFile(resolve(appDir, 'preferences.json'), '{}')
 const executable = resolve(appDir, 'AutoShutdown-preview.exe')
 const index = resolve(appDir, 'resources/frontend/index.html')
 const html = await readFile(index, 'utf8')
@@ -78,6 +79,7 @@ try {
   const isVisible = () => powershell(`Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);'; [Smoke.User32]::IsWindowVisible([IntPtr]${handle})`) === 'True'
   const sendWindowMessage = (message, reason = 0) => powershell(`Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, UIntPtr reason, IntPtr data);'; [Smoke.User32]::SendMessageW([IntPtr]${handle}, ${message}, [UIntPtr]::new([uint32]${reason}), [IntPtr]::Zero)`)
   assert.equal((await snapshot()).value.task.status, 'idle')
+  assert.deepEqual((await snapshot()).value.preferences.sleepRecovery, { mode: 'cancel', delayMinutes: 5 })
   const restore = await page.evaluate(() => window.shutdownApp.restoreWarning())
   assert.equal(restore.ok, true, JSON.stringify(restore))
   await expect(page.getByRole('banner')).toHaveText('自动关机')
@@ -323,6 +325,49 @@ try {
   sendWindowMessage(0x218, 18)
   await expect(page.getByText('电脑睡眠期间已错过关机时间，任务已取消。')).toBeVisible()
   await button('设置').click()
+  const recovery = mode => page.evaluate(mode => window.shutdownApp.setSleepRecovery({ mode, delayMinutes: 1 }), mode)
+  assert.equal((await recovery('delay')).ok, true)
+  await expect(page.getByRole('radio', { name: '恢复后延迟执行' })).toBeChecked()
+  const invalidRecovery = await page.evaluate(() => window.shutdownApp.setSleepRecovery({ mode: 'delay', delayMinutes: 121 }))
+  assert.equal(invalidRecovery.ok, false)
+  sendWindowMessage(0x218, 4)
+  const delayedOnResume = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'datetime', targetAt: Date.now() + 750
+  }, false))
+  assert.equal(delayedOnResume.ok, true, JSON.stringify(delayedOnResume))
+  assert.equal((await recovery('immediate')).ok, true)
+  assert.equal((await page.evaluate(() => window.shutdownApp.closeWindow('tray'))).ok, true)
+  await expect.poll(isVisible).toBe(false)
+  await delay(1000)
+  const resumedAt = Date.now()
+  sendWindowMessage(0x218, 18)
+  const delayedTask = (await snapshot()).value.task
+  assert.equal(delayedTask.status, 'running')
+  assert.equal(delayedTask.task.id, delayedOnResume.value.task.id)
+  assert.deepEqual(delayedTask.task.sleepRecovery, { mode: 'delay', delayMinutes: 1 })
+  assert.ok(delayedTask.task.targetAt >= resumedAt + 60_000)
+  assert.ok(delayedTask.task.targetAt <= Date.now() + 60_000)
+  await expect.poll(topmost).toBe(false)
+  const reopened = spawn(executable, [], { env })
+  try {
+    await expect.poll(isVisible).toBe(true)
+  } finally {
+    if (reopened.exitCode === null) {
+      reopened.kill()
+    }
+  }
+  assert.equal((await page.evaluate(() => window.shutdownApp.cancel())).ok, true)
+
+  sendWindowMessage(0x218, 4)
+  const immediateOnResume = await page.evaluate(() => window.shutdownApp.start({
+    mode: 'datetime', targetAt: Date.now() + 750
+  }, false, true))
+  assert.equal(immediateOnResume.ok, true, JSON.stringify(immediateOnResume))
+  await delay(1000)
+  sendWindowMessage(0x218, 18)
+  await expect(page.getByText('模拟强制关机已触发，电脑仍在运行。')).toBeVisible()
+  assert.equal((await recovery('cancel')).ok, true)
+
   const trayChoice = page.getByRole('radio', { name: '最小化到托盘' })
   const askChoice = page.getByRole('radio', { name: '每次都询问' })
   await expect(page.getByRole('radio', { name: '退出“自动关机”' })).toBeVisible()

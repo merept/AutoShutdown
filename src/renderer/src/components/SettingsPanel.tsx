@@ -1,5 +1,6 @@
-import { Alert, Button, Checkbox, Progress, Radio, Select } from 'antd'
-import type { AppTheme, CloseBehavior, Preferences, UpdateProgress } from '../../../shared/contracts'
+import { Alert, Button, Checkbox, Input, Progress, Radio, Select } from 'antd'
+import { useState } from 'react'
+import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
 
 const themeOptions: { label: string; value: AppTheme }[] = [
@@ -22,6 +23,7 @@ type SettingsPanelProps = {
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
   onThemeChange: (value: AppTheme) => void
+  onSleepRecoveryChange: (value: SleepRecovery) => void
   updateControls?: {
     checking: boolean
     status: string | null
@@ -39,6 +41,7 @@ export default function SettingsPanel({
   onRestoreWarning,
   onCloseBehaviorChange,
   onThemeChange,
+  onSleepRecoveryChange,
   updateControls, onOpenLogs
 }: SettingsPanelProps) {
   const progress = updateControls?.progress
@@ -54,6 +57,37 @@ export default function SettingsPanel({
         <Button disabled={busy || !preferences?.skipWarning} onClick={onRestoreWarning}>
           恢复关机提醒
         </Button>
+      </div>
+      <div className="settings-row">
+        <h2 id="sleep-recovery-title">睡眠期间错过任务时</h2>
+        <p className="sleep-recovery-hint">设置从下一次启动任务起生效。</p>
+        <Radio.Group
+          aria-labelledby="sleep-recovery-title"
+          className="flex flex-wrap items-center gap-y-2"
+          disabled={!preferences || busy}
+          value={preferences?.sleepRecovery.mode ?? 'cancel'}
+          onChange={event => {
+            if (preferences) {
+              onSleepRecoveryChange({ ...preferences.sleepRecovery, mode: event.target.value })
+            }
+          }}
+        >
+          <Radio value="cancel">取消任务</Radio>
+          <Radio value="immediate">恢复后立即执行</Radio>
+          <div className="inline-flex items-center gap-2 text-sm">
+            <Radio value="delay" aria-label="恢复后延迟执行" className="sleep-recovery-delay-radio">恢复后延迟</Radio>
+            <RecoveryMinutes
+              key={preferences?.sleepRecovery.delayMinutes}
+              minutes={preferences?.sleepRecovery.delayMinutes ?? 5}
+              busy={busy}
+              active={preferences?.sleepRecovery.mode === 'delay'}
+              onSave={delayMinutes => onSleepRecoveryChange({ mode: 'delay', delayMinutes })}
+            />
+          </div>
+        </Radio.Group>
+        {preferences?.sleepRecovery.mode === 'immediate' && (
+          <p>系统恢复后即执行，锁屏期间也可能关机。</p>
+        )}
       </div>
       <div className="settings-row">
         <h2 id="close-behavior-title">关闭窗口时</h2>
@@ -123,5 +157,44 @@ export default function SettingsPanel({
         <p>© {new Date().getFullYear()} {author}</p>
       </div>
     </section>
+  )
+}
+
+function RecoveryMinutes({ minutes, busy, active, onSave }: {
+  minutes: number
+  busy: boolean
+  active: boolean
+  onSave: (value: number) => void
+}) {
+  const [draft, setDraft] = useState(String(minutes))
+
+  function save() {
+    const value = Number(draft)
+    if (!active || busy || !Number.isInteger(value) || value < 1 || value > 120) {
+      setDraft(String(minutes))
+      return
+    }
+    setDraft(String(value))
+    if (value !== minutes) {
+      onSave(value)
+    }
+  }
+
+  return (
+    <>
+      <Input
+        aria-label="恢复后延迟"
+        className="sleep-recovery-minutes"
+        size="small"
+        type="number"
+        min={1}
+        max={120}
+        value={draft}
+        disabled={!active || busy}
+        onChange={event => setDraft(event.target.value)}
+        onBlur={save}
+      />
+      <span>分钟执行</span>
+    </>
   )
 }

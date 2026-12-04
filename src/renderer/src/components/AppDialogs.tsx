@@ -4,6 +4,7 @@ import type { WindowCloseAction } from '../../../shared/contracts'
 type AppDialogsProps = {
   warningOpen: boolean
   force: boolean
+  recoverySummary: string
   skip: boolean
   exit: boolean
   closePrompt: 'ask' | 'confirmExit' | null
@@ -23,7 +24,7 @@ type AppDialogsProps = {
 }
 
 export default function AppDialogs({
-  warningOpen, force, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
+  warningOpen, force, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
   onSkipChange, onWarningCancel, onWarningConfirm, onExitCancel, onExitConfirm,
   onClosePromptCancel, onRememberCloseChange, onWindowClose
 }: AppDialogsProps) {
@@ -56,6 +57,7 @@ export default function AppDialogs({
             ? '到达设定时间后，电脑将强制关机，未保存内容可能丢失，请提前保存。'
             : '到达设定时间后，应用会请求 Windows 关机。未保存的应用可能阻止关机，请提前保存。'}
         </p>
+        <p className="mb-3">{recoverySummary}</p>
         {error && <Alert type="error" showIcon title={error} className="mb-3" />}
         {!force && (
           <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>

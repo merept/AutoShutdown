@@ -45,6 +45,7 @@ export function createTauriAPI(): ShutdownAppAPI {
     restoreWarning: () => call('restore_warning'),
     setCloseBehavior: behavior => call('set_close_behavior', { behavior }),
     setAppTheme: theme => call('set_app_theme', { theme }),
+    setSleepRecovery: recovery => call('set_sleep_recovery', { recovery }),
     windowAction: action => call('window_action', { action }),
     closeWindow: action => call('close_window', { action }),
     confirmExit: () => call('confirm_exit'),

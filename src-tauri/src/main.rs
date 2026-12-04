@@ -7,7 +7,7 @@ mod updates;
 mod windows;
 
 use chrono::{Local, TimeZone, Timelike};
-use scheduler::{ScheduleRequest, Scheduler, Status, TaskSnapshot};
+use scheduler::{ScheduleRequest, Scheduler, SleepRecovery, Status, TaskSnapshot};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -48,6 +48,7 @@ struct Preferences {
     tray_hint_seen: bool,
     close_behavior: CloseBehavior,
     app_theme: AppTheme,
+    sleep_recovery: SleepRecovery,
     check_for_updates_on_startup: bool,
     countdown_history: [i64; 5],
     datetime_history: [i64; 5],
@@ -70,6 +71,7 @@ impl Default for Preferences {
             tray_hint_seen: false,
             close_behavior: CloseBehavior::default(),
             app_theme: AppTheme::default(),
+            sleep_recovery: SleepRecovery::default(),
             check_for_updates_on_startup: false,
             countdown_history: [0; 5],
             datetime_history: [-1; 5],
@@ -92,6 +94,10 @@ impl Preferences {
             close_behavior: serde_json::from_value(value["closeBehavior"].clone())
                 .unwrap_or_default(),
             app_theme: serde_json::from_value(value["appTheme"].clone())
+                .unwrap_or_default(),
+            sleep_recovery: serde_json::from_value::<SleepRecovery>(value["sleepRecovery"].clone())
+                .ok()
+                .filter(|recovery| recovery.is_valid())
                 .unwrap_or_default(),
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
             countdown_history: serde_json::from_value(value["countdownHistory"].clone())
@@ -301,7 +307,8 @@ fn start(
             preferences.save(&desktop.preferences_path)?;
             state.preferences = preferences;
         }
-        state.scheduler.start(request, started_at, force)?;
+        let sleep_recovery = state.preferences.sleep_recovery;
+        state.scheduler.start(request, started_at, force, sleep_recovery)?;
         reminders::log(&app, &format!("task_started mode={} target_at={target_at} force={force}",
             if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
         ));
@@ -467,6 +474,24 @@ fn set_app_theme(
         let mut state = desktop.state.lock().unwrap();
         let preferences = Preferences {
             app_theme: theme,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
+fn set_sleep_recovery(app: AppHandle, recovery: SleepRecovery) -> Result<Preferences, String> {
+    if !recovery.is_valid() {
+        return Err("请输入 1–120 的整数分钟数".into());
+    }
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        let preferences = Preferences {
+            sleep_recovery: recovery,
             ..state.preferences
         };
         preferences.save(&desktop.preferences_path)?;
@@ -760,6 +785,7 @@ fn main() {
             reminders::dismiss_reminder,
             set_close_behavior,
             set_app_theme,
+            set_sleep_recovery,
             set_check_for_updates_on_startup,
             updates::check_for_update,
             updates::install_update,

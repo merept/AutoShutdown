@@ -4,7 +4,7 @@ use super::*;
 fn validates_dates_and_countdowns() {
     let mut scheduler = Scheduler::default();
     assert!(scheduler
-        .start(ScheduleRequest::Datetime { target_at: 1000 }, 1000, false)
+        .start(ScheduleRequest::Datetime { target_at: 1000 }, 1000, false, SleepRecovery::default())
         .is_err());
     assert!(scheduler
         .start(
@@ -14,7 +14,8 @@ fn validates_dates_and_countdowns() {
                 seconds: 0
             },
             1000,
-            false
+            false,
+            SleepRecovery::default(),
         )
         .is_err());
     assert!(scheduler
@@ -25,7 +26,8 @@ fn validates_dates_and_countdowns() {
                 seconds: 0
             },
             1000,
-            false
+            false,
+            SleepRecovery::default(),
         )
         .is_err());
     scheduler
@@ -37,6 +39,7 @@ fn validates_dates_and_countdowns() {
             },
             1000,
             false,
+            SleepRecovery::default(),
         )
         .unwrap();
     assert_eq!(scheduler.snapshot().task.unwrap().target_at, 3_662_000);
@@ -46,11 +49,11 @@ fn validates_dates_and_countdowns() {
 fn only_one_task_can_execute_and_cancelled_tasks_stay_cancelled() {
     let mut scheduler = Scheduler::default();
     let request = ScheduleRequest::Datetime { target_at: 2000 };
-    scheduler.start(request, 1000, false).unwrap();
-    assert!(scheduler.start(request, 1000, false).is_err());
+    scheduler.start(request, 1000, false, SleepRecovery::default()).unwrap();
+    assert!(scheduler.start(request, 1000, false, SleepRecovery::default()).is_err());
     scheduler.cancel().unwrap();
     assert!(!scheduler.tick(2000));
-    scheduler.start(request, 1000, false).unwrap();
+    scheduler.start(request, 1000, false, SleepRecovery::default()).unwrap();
     assert!(!scheduler.tick(1999));
     assert!(scheduler.tick(2000));
     assert!(!scheduler.tick(3000));
@@ -63,23 +66,57 @@ fn only_one_task_can_execute_and_cancelled_tasks_stay_cancelled() {
 fn sleep_misses_are_cancelled_and_future_targets_resume() {
     let mut scheduler = Scheduler::default();
     let request = ScheduleRequest::Datetime { target_at: 2000 };
-    scheduler.start(request, 1000, false).unwrap();
+    scheduler.start(request, 1000, false, SleepRecovery::default()).unwrap();
     scheduler.suspend();
     assert!(!scheduler.tick(2500));
-    assert!(scheduler.resume(2500));
+    assert_eq!(scheduler.resume(2500), ResumeOutcome::Cancelled);
     assert_eq!(scheduler.snapshot().status, Status::Missed);
     assert!(!scheduler.tick(3000));
-    scheduler.start(request, 1000, false).unwrap();
+    scheduler.start(request, 1000, false, SleepRecovery::default()).unwrap();
     scheduler.suspend();
-    assert!(!scheduler.resume(1999));
-    assert!(!scheduler.resume(2000));
+    assert_eq!(scheduler.resume(1999), ResumeOutcome::Unchanged);
+    assert_eq!(scheduler.resume(2000), ResumeOutcome::Unchanged);
     assert!(scheduler.tick(2000));
+}
+
+#[test]
+fn recovery_reuses_task_and_counts_delay_from_latest_resume() {
+    let mut scheduler = Scheduler::default();
+    let recovery = SleepRecovery { mode: SleepRecoveryMode::Delay, delay_minutes: 5 };
+    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, true, recovery).unwrap();
+    let original = scheduler.snapshot().task.unwrap();
+    scheduler.suspend();
+    assert_eq!(scheduler.resume(2000), ResumeOutcome::Delayed);
+    assert_eq!(scheduler.resume(2001), ResumeOutcome::Unchanged);
+    let delayed = scheduler.snapshot().task.unwrap();
+    assert_eq!(delayed.id, original.id);
+    assert!(delayed.force);
+    assert_eq!(delayed.target_at, 302_000);
+    assert_eq!(scheduler.reminder(2000), Some(Reminder::FiveMinutes));
+    assert!(!scheduler.tick(301_999));
+    scheduler.suspend();
+    assert_eq!(scheduler.resume(302_001), ResumeOutcome::Delayed);
+    assert_eq!(scheduler.snapshot().task.unwrap().target_at, 602_001);
+    scheduler.cancel().unwrap();
+    assert!(!scheduler.tick(602_001));
+}
+
+#[test]
+fn immediate_recovery_claims_execution_once() {
+    let mut scheduler = Scheduler::default();
+    let recovery = SleepRecovery { mode: SleepRecoveryMode::Immediate, ..SleepRecovery::default() };
+    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, true, recovery).unwrap();
+    scheduler.suspend();
+    assert_eq!(scheduler.resume(2000), ResumeOutcome::Execute { force: true });
+    assert_eq!(scheduler.resume(2001), ResumeOutcome::Unchanged);
+    assert!(!scheduler.tick(2001));
+    assert!(scheduler.cancel().is_err());
 }
 
 #[test]
 fn reminders_follow_current_band_and_reset_after_delay() {
     let mut scheduler = Scheduler::default();
-    scheduler.start(ScheduleRequest::Datetime { target_at: 600_000 }, 0, true).unwrap();
+    scheduler.start(ScheduleRequest::Datetime { target_at: 600_000 }, 0, true, SleepRecovery::default()).unwrap();
     assert_eq!(scheduler.reminder(299_999), None);
     assert_eq!(scheduler.reminder(300_000), Some(Reminder::FiveMinutes));
     assert_eq!(scheduler.reminder(300_250), None);
@@ -94,7 +131,7 @@ fn reminders_follow_current_band_and_reset_after_delay() {
     assert!(scheduler.is_forced());
 
     let mut short = Scheduler::default();
-    short.start(ScheduleRequest::Datetime { target_at: 45_000 }, 0, false).unwrap();
+    short.start(ScheduleRequest::Datetime { target_at: 45_000 }, 0, false, SleepRecovery::default()).unwrap();
     assert_eq!(short.reminder(0), Some(Reminder::OneMinute));
     assert_eq!(short.reminder(15_000), Some(Reminder::Final));
 }

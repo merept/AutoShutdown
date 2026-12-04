@@ -1,9 +1,13 @@
 export type ScheduleRequest =
   | { mode: 'countdown'; hours: number; minutes: number; seconds: number }
   | { mode: 'datetime'; targetAt: number }
+export type SleepRecovery = {
+  mode: 'cancel' | 'immediate' | 'delay'
+  delayMinutes: number
+}
 export type TaskSnapshot = {
   status: 'idle' | 'running' | 'executing' | 'error' | 'missed'
-  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean }
+  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean; sleepRecovery: SleepRecovery }
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
@@ -15,6 +19,7 @@ export type Preferences = {
   trayHintSeen: boolean
   closeBehavior: CloseBehavior
   appTheme: AppTheme
+  sleepRecovery: SleepRecovery
   checkForUpdatesOnStartup: boolean
   countdownHistory?: number[]
   datetimeHistory?: number[]
@@ -43,6 +48,7 @@ export interface ShutdownAppAPI {
   restoreWarning(): Promise<Result<Preferences>>
   setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>
   setAppTheme(theme: AppTheme): Promise<Result<Preferences>>
+  setSleepRecovery(recovery: SleepRecovery): Promise<Result<Preferences>>
   windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<WindowState>>
   closeWindow(action: WindowCloseAction): Promise<Result<WindowCloseResult>>
   confirmExit(): Promise<Result<null>>

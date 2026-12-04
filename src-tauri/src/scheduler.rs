@@ -53,6 +53,45 @@ pub enum Status {
     Missed,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SleepRecoveryMode {
+    #[default]
+    Cancel,
+    Immediate,
+    Delay,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SleepRecovery {
+    pub mode: SleepRecoveryMode,
+    pub delay_minutes: i64,
+}
+
+impl Default for SleepRecovery {
+    fn default() -> Self {
+        Self {
+            mode: SleepRecoveryMode::Cancel,
+            delay_minutes: 5,
+        }
+    }
+}
+
+impl SleepRecovery {
+    pub fn is_valid(self) -> bool {
+        (1..=120).contains(&self.delay_minutes)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResumeOutcome {
+    Unchanged,
+    Cancelled,
+    Execute { force: bool },
+    Delayed,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -60,6 +99,7 @@ pub struct Task {
     mode: &'static str,
     pub target_at: i64,
     pub force: bool,
+    pub sleep_recovery: SleepRecovery,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -97,7 +137,13 @@ impl Scheduler {
         self.snapshot.task.as_ref().is_some_and(|task| task.force)
     }
 
-    pub fn start(&mut self, request: ScheduleRequest, now: i64, force: bool) -> Result<(), String> {
+    pub fn start(
+        &mut self,
+        request: ScheduleRequest,
+        now: i64,
+        force: bool,
+        sleep_recovery: SleepRecovery,
+    ) -> Result<(), String> {
         if self.is_active() {
             return Err("已有任务，请先取消".into());
         }
@@ -114,6 +160,7 @@ impl Scheduler {
                 },
                 target_at,
                 force,
+                sleep_recovery,
             }),
             message: None,
         };
@@ -184,21 +231,31 @@ impl Scheduler {
         self.suspended = true;
     }
 
-    pub fn resume(&mut self, now: i64) -> bool {
-        if !self.suspended {
-            return false;
+    pub fn resume(&mut self, now: i64) -> ResumeOutcome {
+        if !std::mem::take(&mut self.suspended) || !self.is_due(now) {
+            return ResumeOutcome::Unchanged;
         }
-        self.suspended = false;
-        if !self.is_due(now) {
-            return false;
+        let task = self.snapshot.task.as_mut().expect("due task");
+        match task.sleep_recovery.mode {
+            SleepRecoveryMode::Cancel => {
+                let shutdown = shutdown_label(task.force);
+                self.snapshot = TaskSnapshot {
+                    status: Status::Missed,
+                    task: None,
+                    message: Some(format!("电脑睡眠期间已错过{shutdown}时间，任务已取消。")),
+                };
+                ResumeOutcome::Cancelled
+            }
+            SleepRecoveryMode::Immediate => {
+                self.snapshot.status = Status::Executing;
+                ResumeOutcome::Execute { force: task.force }
+            }
+            SleepRecoveryMode::Delay => {
+                task.target_at = now + task.sleep_recovery.delay_minutes * 60_000;
+                self.last_reminder = None;
+                ResumeOutcome::Delayed
+            }
         }
-        let shutdown = shutdown_label(self.is_forced());
-        self.snapshot = TaskSnapshot {
-            status: Status::Missed,
-            task: None,
-            message: Some(format!("电脑睡眠期间已错过{shutdown}时间，任务已取消。")),
-        };
-        true
     }
 
     pub fn execution_error(&mut self, message: String) {

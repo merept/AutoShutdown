@@ -22,6 +22,25 @@
   color: var(--muted-text);
   font-size: 13px;
 }
+.settings-row .sleep-recovery-hint {
+  margin: 5px 0;
+}
+.sleep-recovery-delay-radio.ant-radio-wrapper {
+  margin-inline-end: 0;
+}
+.sleep-recovery-delay-radio > span:last-child {
+  padding-inline-end: 0;
+}
+.sleep-recovery-minutes.ant-input {
+  width: 46px;
+  text-align: center;
+  appearance: textfield;
+}
+.sleep-recovery-minutes::-webkit-inner-spin-button,
+.sleep-recovery-minutes::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
 .settings-options {
   margin-top: 12px;
 }

@@ -9,9 +9,10 @@ import type { AppSnapshot, ShutdownAppAPI } from '../src/shared/contracts'
 let api: ShutdownAppAPI
 let value: AppSnapshot
 let exitListener: () => void
+const defaultRecovery = { mode: 'cancel', delayMinutes: 5 } as const
 
 beforeEach(() => {
-  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', checkForUpdatesOnStartup: false }, window: { maximized: false } }
+  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', sleepRecovery: defaultRecovery, checkForUpdatesOnStartup: false }, window: { maximized: false } }
 
   api = {
     updates: {
@@ -25,6 +26,7 @@ beforeEach(() => {
     restoreWarning: vi.fn(async () => ({ ok: true as const, value: { ...value.preferences, skipWarning: false } })),
     setCloseBehavior: vi.fn(async behavior => ({ ok: true as const, value: { ...value.preferences, closeBehavior: behavior } })),
     setAppTheme: vi.fn(async theme => ({ ok: true as const, value: { ...value.preferences, appTheme: theme } })),
+    setSleepRecovery: vi.fn(async sleepRecovery => ({ ok: true as const, value: { ...value.preferences, sleepRecovery } })),
     windowAction: vi.fn(async () => ({ ok: true as const, value: { maximized: false } })),
     closeWindow: vi.fn<ShutdownAppAPI['closeWindow']>(async action => ({ ok: true, value: action === 'request' ? 'ask' : action === 'exit' ? 'confirmExit' : 'done' })),
     confirmExit: vi.fn(async () => ({ ok: true as const, value: null })),
@@ -39,6 +41,24 @@ beforeEach(() => {
   }
 
   window.shutdownApp = api
+})
+
+it('在设置页提供三种睡眠恢复策略', async () => {
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: '设置' }))
+  expect(screen.getByRole('radio', { name: '取消任务' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: '恢复后立即执行' })).toBeEnabled()
+  expect(screen.getByRole('radio', { name: '恢复后延迟执行' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('radio', { name: '恢复后延迟执行' }))
+  const minutes = screen.getByRole('spinbutton', { name: '恢复后延迟' })
+  await userEvent.clear(minutes)
+  await userEvent.type(minutes, '10')
+  expect(api.setSleepRecovery).toHaveBeenLastCalledWith({ mode: 'delay', delayMinutes: 5 })
+  await userEvent.tab()
+  expect(api.setSleepRecovery).toHaveBeenLastCalledWith({ mode: 'delay', delayMinutes: 10 })
+  await userEvent.click(screen.getByRole('radio', { name: '恢复后立即执行' }))
+  expect(screen.getByText('系统恢复后即执行，锁屏期间也可能关机。')).toBeInTheDocument()
+  expect(api.setSleepRecovery).toHaveBeenLastCalledWith({ mode: 'immediate', delayMinutes: 10 })
 })
 
 it('手动检查在弹窗显示更新说明，并按版本号请求安装', async () => {
@@ -99,7 +119,7 @@ it.each([null, ' \n '])('启动检查兼容无有效更新说明的清单（%j�
 
 it('启动检查发现新版本时显示说明，并在有关机任务时禁用安装', async () => {
   value.preferences.checkForUpdatesOnStartup = true
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
   vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: '优化更新检查' } })
   render(<App />)
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
@@ -133,7 +153,7 @@ it('侧栏切换关机模式并保留倒计时输入', async () => {
 })
 
 it('关闭询问中的直接关闭可触发二次确认并改选托盘', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(screen.getByRole('button', { name: '关闭窗口' }))
@@ -217,7 +237,7 @@ it('提交失败显示错误，不伪装为运行中', async () => {
 })
 
 it('运行中可以取消，窗口按钮通过有限接口调用', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: '取消关机任务' }))
