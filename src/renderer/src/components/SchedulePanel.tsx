@@ -1,5 +1,5 @@
-import { ClockCircleOutlined, CloseOutlined, EllipsisOutlined, PoweroffOutlined, SafetyOutlined } from '@ant-design/icons'
-import { Alert, Button, DatePicker, Dropdown, InputNumber, Space, Tag } from 'antd'
+import { ClockCircleOutlined, CloseOutlined, EllipsisOutlined, ExclamationCircleOutlined, PoweroffOutlined, SafetyOutlined } from '@ant-design/icons'
+import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Space, Tag } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import SchedulePresets, { durationFields } from './SchedulePresets'
 import type { CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
@@ -23,13 +23,15 @@ type SchedulePanelProps = {
   onDateChange: (value: Dayjs | null) => void
   force: boolean
   recoverySummary: string
+  skipWhenBusy: boolean
+  onSkipWhenBusyChange: (enabled: boolean) => void
   onStart: (force: boolean) => void
   onCancel: () => void
 }
 
 export default function SchedulePanel({
   mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary,
-  onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect
+  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect
 }: SchedulePanelProps) {
   const shutdown = force ? '强制关机' : '关机'
   const preview = mode === 'countdown'
@@ -67,7 +69,6 @@ export default function SchedulePanel({
             <div className="mt-2 text-sm text-(--secondary-text)">{targetAt && formatShutdownTime(targetAt)}</div>
           </div>
           <Alert type="warning" showIcon title={force ? '到时将强制关机，请保存工作' : '到时会请求 Windows 关机，请保存工作'} />
-          <p className="mt-2 text-sm text-(--secondary-text)">{recoverySummary}</p>
           <Button
             className="mt-5"
             block
@@ -148,6 +149,15 @@ export default function SchedulePanel({
               </span>
             </span>
           </div>
+          <div className="mb-4">
+            <Checkbox
+              checked={skipWhenBusy}
+              disabled={!ready || busy}
+              onChange={event => onSkipWhenBusyChange(event.target.checked)}
+            >
+              全屏或演示时跳过关机
+            </Checkbox>
+          </div>
           <Space.Compact block>
             <Button
               className="grow"
@@ -183,6 +193,20 @@ export default function SchedulePanel({
           到时会自动关闭电脑，未保存内容可能丢失
         </span>
       </div>
+      {taskActive && (
+        <div className="mt-2 flex items-start gap-2 px-1 text-xs leading-5 text-(--hint-text)">
+          <ExclamationCircleOutlined className="mt-1" />
+          <span>
+            {recoverySummary}
+            {skipWhenBusy && (
+              <>
+                <br />
+                全屏或演示时跳过关机
+              </>
+            )}
+          </span>
+        </div>
+      )}
     </>
   )
 }

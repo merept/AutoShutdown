@@ -43,6 +43,19 @@ beforeEach(() => {
   window.shutdownApp = api
 })
 
+it('勾选全屏避让后将选项传给本次任务', async () => {
+  value.preferences.skipWarning = true
+  render(<App />)
+  const option = await screen.findByRole('checkbox', { name: '全屏或演示时跳过关机' })
+  expect(option).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: '定时关机' }))
+  expect(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '倒计时关机' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' }))
+  await userEvent.click(screen.getByRole('button', { name: '开始关机任务' }))
+  expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, true, false, true)
+})
+
 it('在设置页提供三种睡眠恢复策略', async () => {
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: '设置' }))
@@ -119,7 +132,7 @@ it.each([null, ' \n '])('启动检查兼容无有效更新说明的清单（%j�
 
 it('启动检查发现新版本时显示说明，并在有关机任务时禁用安装', async () => {
   value.preferences.checkForUpdatesOnStartup = true
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
   vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: '优化更新检查' } })
   render(<App />)
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
@@ -153,7 +166,7 @@ it('侧栏切换关机模式并保留倒计时输入', async () => {
 })
 
 it('关闭询问中的直接关闭可触发二次确认并改选托盘', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(screen.getByRole('button', { name: '关闭窗口' }))
@@ -202,6 +215,20 @@ it('保存关闭设置时选项保持可用，最后一次选择生效', async (
   expect(ask).toBeChecked()
 })
 
+it('从确认弹窗定位到睡眠恢复设置且保留任务草稿', async () => {
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('checkbox', { name: '全屏或演示时跳过关机' }))
+  await user.click(screen.getByRole('button', { name: '开始关机任务' }))
+  const dialog = screen.getByRole('dialog', { name: '普通关机提醒' })
+  await user.click(within(dialog).getByRole('button', { name: '修改睡眠恢复设置' }))
+  expect(await screen.findByRole('heading', { name: '睡眠期间错过任务时' })).toBeVisible()
+  expect(api.start).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '倒计时关机' }))
+  expect(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' })).toBeChecked()
+  expect(screen.getByRole('spinbutton', { name: '分钟' })).toHaveValue('30')
+})
+
 it('返回修改不启动，确认时传递不再提示', async () => {
   const user = userEvent.setup()
   render(<App />)
@@ -211,7 +238,7 @@ it('返回修改不启动，确认时传递不再提示', async () => {
   await user.click(screen.getByRole('button', { name: '开始关机任务' }))
   await user.click(screen.getByRole('checkbox', { name: '不再提示' }))
   await user.click(screen.getByRole('button', { name: '确认并开始' }))
-  await waitFor(() => expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, true, false))
+  await waitFor(() => expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, true, false, false))
 })
 
 it('已关闭提醒时直接提交，仍可恢复提醒', async () => {
@@ -237,7 +264,7 @@ it('提交失败显示错误，不伪装为运行中', async () => {
 })
 
 it('运行中可以取消，窗口按钮通过有限接口调用', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: '取消关机任务' }))
@@ -311,7 +338,7 @@ it('强制关机必须确认，即使普通关机提醒已关闭', async () => {
   expect(within(dialog).queryByRole('checkbox', { name: '不再提示' })).not.toBeInTheDocument()
   expect(api.start).not.toHaveBeenCalled()
   await user.click(within(dialog).getByRole('button', { name: '确认并开始' }))
-  expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, false, true)
+  expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, false, true, false)
 })
 
 it('恢复上次倒计时输入并可逐项归零', async () => {

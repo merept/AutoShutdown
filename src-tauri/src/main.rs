@@ -273,6 +273,7 @@ fn start(
     request: ScheduleRequest,
     skip_warning: bool,
     force: Option<bool>,
+    skip_when_busy: Option<bool>,
 ) -> Result<TaskSnapshot, String> {
     let force = force.unwrap_or(false);
     let desktop = app.state::<Desktop>();
@@ -308,7 +309,9 @@ fn start(
             state.preferences = preferences;
         }
         let sleep_recovery = state.preferences.sleep_recovery;
-        state.scheduler.start(request, started_at, force, sleep_recovery)?;
+        state.scheduler.start(
+            request, started_at, force, sleep_recovery, skip_when_busy.unwrap_or_default(),
+        )?;
         reminders::log(&app, &format!("task_started mode={} target_at={target_at} force={force}",
             if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
         ));

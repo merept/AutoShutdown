@@ -126,8 +126,18 @@ try {
   await expect(page.getByRole('dialog')).toBeHidden()
   assert.equal((await snapshot()).value.task.status, 'idle')
 
+  const busyProtection = page.getByRole('checkbox', { name: '全屏或演示时跳过关机' })
+  await expect(busyProtection).not.toBeChecked()
+  await busyProtection.check()
+  await button('开始关机任务').click()
+  await button('修改睡眠恢复设置').click()
+  await expect(page.getByRole('heading', { name: '睡眠期间错过任务时' })).toBeFocused()
+  assert.equal((await snapshot()).value.task.status, 'idle')
+  await button('倒计时关机').click()
+  await expect(busyProtection).toBeChecked()
   await button('开始关机任务').click()
   await button('确认并开始').click()
+  assert.equal((await snapshot()).value.task.task.skipWhenBusy, true)
   await expect(button('取消关机任务')).toBeEnabled()
   await expect(page.getByRole('dialog')).toBeHidden()
   await capture('preview-running')
@@ -152,6 +162,7 @@ try {
   }
   await button('取消关机任务').click()
   await expect(button('开始关机任务')).toBeEnabled()
+  await busyProtection.uncheck()
 
   await button('2 小时').click()
   await expect(page.getByRole('spinbutton', { name: '小时' })).toHaveValue('2')

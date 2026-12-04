@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Input, Progress, Radio, Select } from 'antd'
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
 
@@ -19,6 +19,7 @@ type SettingsPanelProps = {
   preferences?: Preferences
   busy: boolean
   closeBehaviorDraft: CloseBehavior | null
+  sleepRecoveryHeadingRef: Ref<HTMLHeadingElement>
   onOpenLogs?: () => void
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
@@ -38,6 +39,7 @@ export default function SettingsPanel({
   preferences,
   busy,
   closeBehaviorDraft,
+  sleepRecoveryHeadingRef,
   onRestoreWarning,
   onCloseBehaviorChange,
   onThemeChange,
@@ -59,7 +61,7 @@ export default function SettingsPanel({
         </Button>
       </div>
       <div className="settings-row">
-        <h2 id="sleep-recovery-title">睡眠期间错过任务时</h2>
+        <h2 id="sleep-recovery-title" tabIndex={-1} ref={sleepRecoveryHeadingRef}>睡眠期间错过任务时</h2>
         <p className="sleep-recovery-hint">设置从下一次启动任务起生效。</p>
         <Radio.Group
           aria-labelledby="sleep-recovery-title"

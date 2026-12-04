@@ -6,8 +6,8 @@ export type SleepRecovery = {
   delayMinutes: number
 }
 export type TaskSnapshot = {
-  status: 'idle' | 'running' | 'executing' | 'error' | 'missed'
-  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean; sleepRecovery: SleepRecovery }
+  status: 'idle' | 'running' | 'executing' | 'error' | 'missed' | 'skipped'
+  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean; sleepRecovery: SleepRecovery; skipWhenBusy: boolean }
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
@@ -43,7 +43,7 @@ export interface ShutdownAppAPI {
     setCheckOnStartup(enabled: boolean): Promise<Result<Preferences>>
   }
   getSnapshot(): Promise<Result<AppSnapshot>>
-  start(request: ScheduleRequest, skipWarning: boolean, force?: boolean): Promise<Result<TaskSnapshot>>
+  start(request: ScheduleRequest, skipWarning: boolean, force?: boolean, skipWhenBusy?: boolean): Promise<Result<TaskSnapshot>>
   cancel(): Promise<Result<TaskSnapshot>>
   restoreWarning(): Promise<Result<Preferences>>
   setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>

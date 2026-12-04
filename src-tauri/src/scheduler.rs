@@ -51,6 +51,7 @@ pub enum Status {
     Executing,
     Error,
     Missed,
+    Skipped,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
@@ -100,6 +101,7 @@ pub struct Task {
     pub target_at: i64,
     pub force: bool,
     pub sleep_recovery: SleepRecovery,
+    pub skip_when_busy: bool,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -143,6 +145,7 @@ impl Scheduler {
         now: i64,
         force: bool,
         sleep_recovery: SleepRecovery,
+        skip_when_busy: bool,
     ) -> Result<(), String> {
         if self.is_active() {
             return Err("已有任务，请先取消".into());
@@ -161,6 +164,7 @@ impl Scheduler {
                 target_at,
                 force,
                 sleep_recovery,
+                skip_when_busy,
             }),
             message: None,
         };
@@ -256,6 +260,23 @@ impl Scheduler {
                 ResumeOutcome::Delayed
             }
         }
+    }
+
+    pub fn should_skip_busy(&self, is_busy: impl FnOnce() -> bool) -> bool {
+        self.snapshot.task.as_ref().is_some_and(|task| task.skip_when_busy) && is_busy()
+    }
+
+    pub fn skip_busy_shutdown(&mut self, is_busy: impl FnOnce() -> bool) -> bool {
+        if self.snapshot.status != Status::Executing || !self.should_skip_busy(is_busy) {
+            return false;
+        }
+        let shutdown = shutdown_label(self.is_forced());
+        self.snapshot = TaskSnapshot {
+            status: Status::Skipped,
+            task: None,
+            message: Some(format!("检测到全屏应用或演示模式，已跳过本次{shutdown}。")),
+        };
+        true
     }
 
     pub fn execution_error(&mut self, message: String) {

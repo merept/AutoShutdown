@@ -3,6 +3,7 @@ import type { WindowCloseAction } from '../../../shared/contracts'
 
 type AppDialogsProps = {
   warningOpen: boolean
+  skipWhenBusy: boolean
   force: boolean
   recoverySummary: string
   skip: boolean
@@ -14,7 +15,9 @@ type AppDialogsProps = {
   executing: boolean
   error: string | null
   onSkipChange: (value: boolean) => void
+  afterWarningClose: () => void
   onWarningCancel: () => void
+  onOpenSleepRecoverySettings: () => void
   onWarningConfirm: () => void
   onExitCancel: () => void
   onExitConfirm: () => void
@@ -24,8 +27,8 @@ type AppDialogsProps = {
 }
 
 export default function AppDialogs({
-  warningOpen, force, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
-  onSkipChange, onWarningCancel, onWarningConfirm, onExitCancel, onExitConfirm,
+  warningOpen, skipWhenBusy, force, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
+  onSkipChange, afterWarningClose, onWarningCancel, onOpenSleepRecoverySettings, onWarningConfirm, onExitCancel, onExitConfirm,
   onClosePromptCancel, onRememberCloseChange, onWindowClose
 }: AppDialogsProps) {
   const confirmExit = closePrompt === 'confirmExit'
@@ -49,6 +52,11 @@ export default function AppDialogs({
         mask={{ closable: !busy }}
         keyboard={!busy}
         cancelButtonProps={{ disabled: busy }}
+        afterOpenChange={open => {
+          if (!open) {
+            afterWarningClose()
+          }
+        }}
         onCancel={onWarningCancel}
         onOk={onWarningConfirm}
       >
@@ -57,7 +65,19 @@ export default function AppDialogs({
             ? '到达设定时间后，电脑将强制关机，未保存内容可能丢失，请提前保存。'
             : '到达设定时间后，应用会请求 Windows 关机。未保存的应用可能阻止关机，请提前保存。'}
         </p>
-        <p className="mb-3">{recoverySummary}</p>
+        <p className="mb-3">
+          {recoverySummary}
+          <Button
+            type="link"
+            size="small"
+            disabled={busy}
+            aria-label="修改睡眠恢复设置"
+            onClick={onOpenSleepRecoverySettings}
+          >
+            修改设置
+          </Button>
+        </p>
+        {skipWhenBusy && <p className="mb-3">全屏或演示时跳过关机。</p>}
         {error && <Alert type="error" showIcon title={error} className="mb-3" />}
         {!force && (
           <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>

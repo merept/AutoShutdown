@@ -3,7 +3,10 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
-        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        Shell::{
+            DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, SHQueryUserNotificationState,
+            QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        },
         WindowsAndMessaging::{
             KillTimer, SetTimer, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WM_NCDESTROY,
             WM_POWERBROADCAST, WM_TIMER,
@@ -94,11 +97,11 @@ unsafe extern "system" fn window_proc(
                 let (due, reminder, force) = {
                     let mut state = desktop.state.lock().unwrap();
                     let current_time = now();
-                    (
-                        state.scheduler.tick(current_time),
-                        state.scheduler.reminder(current_time),
-                        state.scheduler.is_forced(),
-                    )
+                    let due = state.scheduler.tick(current_time);
+                    let reminder = state.scheduler.reminder(current_time).filter(|_| {
+                        !state.scheduler.should_skip_busy(is_fullscreen_or_presenting)
+                    });
+                    (due, reminder, state.scheduler.is_forced())
                 };
                 if let Some(reminder) = reminder {
                     reminders::present(app, reminder, force);
@@ -117,8 +120,27 @@ unsafe extern "system" fn window_proc(
     }
 }
 
+fn is_fullscreen_or_presenting() -> bool {
+    let mut state = 0;
+    let result = unsafe {
+        SHQueryUserNotificationState(&mut state)
+    };
+    result >= 0 && matches!(state, QUNS_BUSY | QUNS_PRESENTATION_MODE | QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
 fn dispatch_shutdown(app: &AppHandle, force: bool) {
     reminders::hide(app);
+    let skipped = {
+        let desktop = app.state::<Desktop>();
+        let mut state = desktop.state.lock().unwrap();
+        state.scheduler.skip_busy_shutdown(is_fullscreen_or_presenting)
+    };
+    if skipped {
+        reminders::log(app, "task_skipped reason=fullscreen_or_presentation");
+        publish(app);
+        return;
+    }
+
     reminders::log(app, &format!("task_executing force={force}"));
     publish(app);
 

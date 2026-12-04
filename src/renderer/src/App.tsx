@@ -41,11 +41,14 @@ export default function App() {
 
   const [mode, setMode] = useState<ScheduleRequest['mode']>('countdown')
   const [settings, showSettings] = useState(false)
+  const focusSleepRecovery = useRef(false)
+  const sleepRecoveryHeadingRef = useRef<HTMLHeadingElement>(null)
   const draftReady = useRef(false)
   const draftSave = useRef(Promise.resolve())
   const [duration, setDuration] = useState<Duration>({ hours: 0, minutes: 30, seconds: 0 })
   const [date, setDate] = useState<Dayjs | null>(null)
-  const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean } | null>(null)
+  const [skipWhenBusy, setSkipWhenBusy] = useState(false)
+  const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean; skipWhenBusy: boolean } | null>(null)
   const [skip, setSkip] = useState(false)
   const [exit, setExit] = useState(false)
   const [closePrompt, setClosePrompt] = useState<'ask' | 'confirmExit' | null>(null)
@@ -255,8 +258,8 @@ export default function App() {
     }
   }
 
-  function submit(request: ScheduleRequest, skipWarning: boolean, force: boolean) {
-    void perform(() => window.shutdownApp.start(request, skipWarning, force), task => {
+  function submit(request: ScheduleRequest, skipWarning: boolean, force: boolean, skipWhenBusy: boolean) {
+    void perform(() => window.shutdownApp.start(request, skipWarning, force, skipWhenBusy), task => {
       setTask(task)
       setPending(null)
       if (skipWarning && !force) {
@@ -278,10 +281,10 @@ export default function App() {
     }
     const request: ScheduleRequest = mode === 'countdown' ? { mode, ...duration } : { mode, targetAt: date!.valueOf() }
     if (!force && snapshot?.preferences.skipWarning) {
-      submit(request, true, false)
+      submit(request, true, false, skipWhenBusy)
     } else {
       setSkip(false)
-      setPending({ request, force })
+      setPending({ request, force, skipWhenBusy })
     }
   }
 
@@ -358,7 +361,7 @@ export default function App() {
           <main className="app-main">
             <div className="main-content mx-auto flex w-full max-w-[740px] flex-col">
               {error && <Alert type="error" showIcon title={error} closable afterClose={() => setError(null)} />}
-              {(activeTask?.status === 'error' || activeTask?.status === 'missed') && (
+              {(activeTask?.status === 'error' || activeTask?.status === 'missed' || activeTask?.status === 'skipped') && (
                 <Alert type="warning" showIcon title={activeTask.message} />
               )}
               {settings ? (
@@ -366,6 +369,7 @@ export default function App() {
                   preferences={snapshot?.preferences}
                   busy={busy}
                   closeBehaviorDraft={closeBehaviorDraft}
+                  sleepRecoveryHeadingRef={sleepRecoveryHeadingRef}
                   onOpenLogs={isTauri() ? () => void invoke('open_log_directory').catch(error => {
                     Modal.error({ title: '无法打开日志目录', content: String(error) })
                   }) : undefined}
@@ -407,6 +411,8 @@ export default function App() {
                   ready={snapshot !== null}
                   onDurationChange={(key, value) => changeDuration({ ...duration, [key]: value })}
                   onDateChange={setDate}
+                  skipWhenBusy={taskActive ? activeTask.task?.skipWhenBusy ?? false : skipWhenBusy}
+                  onSkipWhenBusyChange={setSkipWhenBusy}
                   onStart={prepare}
                   onCancel={() => void perform(() => window.shutdownApp.cancel(), setTask)}
                 />
@@ -416,6 +422,7 @@ export default function App() {
         </div>
         <AppDialogs
           warningOpen={pending !== null}
+          skipWhenBusy={pending?.skipWhenBusy ?? false}
           force={pending?.force ?? false}
           recoverySummary={describeSleepRecovery(snapshot?.preferences.sleepRecovery, pending?.force)}
           skip={skip}
@@ -428,6 +435,19 @@ export default function App() {
           error={error}
           onSkipChange={setSkip}
 
+          afterWarningClose={() => {
+            if (focusSleepRecovery.current) {
+              focusSleepRecovery.current = false
+              requestAnimationFrame(() => sleepRecoveryHeadingRef.current?.focus())
+            }
+          }}
+
+          onOpenSleepRecoverySettings={() => {
+            focusSleepRecovery.current = true
+            setPending(null)
+            showSettings(true)
+          }}
+
           onWarningCancel={() => {
             if (!busy) {
               setPending(null)
@@ -436,7 +456,7 @@ export default function App() {
 
           onWarningConfirm={() => {
             if (pending && !busy) {
-              submit(pending.request, skip && !pending.force, pending.force)
+              submit(pending.request, skip && !pending.force, pending.force, pending.skipWhenBusy)
             }
           }}
 

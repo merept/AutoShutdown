@@ -40,7 +40,7 @@ export function createTauriAPI(): ShutdownAppAPI {
       return call('snapshot')
     },
 
-    start: (request, skipWarning, force = false) => call('start', { request, skipWarning, force }),
+    start: (request, skipWarning, force = false, skipWhenBusy = false) => call('start', { request, skipWarning, force, skipWhenBusy }),
     cancel: () => call('cancel'),
     restoreWarning: () => call('restore_warning'),
     setCloseBehavior: behavior => call('set_close_behavior', { behavior }),
