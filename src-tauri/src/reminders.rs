@@ -2,7 +2,7 @@ use std::{fs, io::Write, path::PathBuf, process::Command, sync::Mutex};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{now, publish, scheduler::{shutdown_label, Reminder}, Desktop};
+use crate::{now, publish, scheduler::{PowerAction, Reminder}, Desktop};
 
 const LABEL: &str = "shutdown-reminder";
 static LOG_LOCK: Mutex<()> = Mutex::new(());
@@ -105,9 +105,9 @@ fn show(app: &AppHandle, title: &str) -> tauri::Result<()> {
     window.set_focus()
 }
 
-pub fn present(app: &AppHandle, reminder: Reminder, force: bool) {
-    let shutdown = shutdown_label(force);
-    log(app, &format!("reminder stage={reminder:?} force={force}"));
+pub fn present(app: &AppHandle, reminder: Reminder, (action, force): (PowerAction, bool)) {
+    let shutdown = action.label(force);
+    log(app, &format!("reminder stage={reminder:?} action={action:?} force={force}"));
     match reminder {
         Reminder::FiveMinutes => notify(app, &format!("距离计划{shutdown}不到 5 分钟，请保存工作。")),
         Reminder::OneMinute => notify(app, &format!("距离计划{shutdown}不到 1 分钟，请保存工作。")),
@@ -128,7 +128,7 @@ pub fn reminder_action(app: AppHandle, id: String, target_at: i64, minutes: Opti
         let current_time = now();
         let task = state.scheduler.pending_task(&id, current_time)?;
         if task.target_at != target_at {
-            return Err("关机时间已变更".into());
+            return Err(format!("{}时间已变更", task.action.label(task.force)));
         }
         if let Some(minutes) = minutes {
             state.scheduler.delay(&id, minutes, current_time)?;

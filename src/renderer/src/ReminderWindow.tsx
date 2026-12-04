@@ -1,3 +1,4 @@
+import { powerLabel } from './utils/powerAction'
 import { useEffect, useState } from 'react'
 import { EllipsisOutlined } from '@ant-design/icons'
 import { Alert, Button, ConfigProvider, Dropdown, Space, theme } from 'antd'
@@ -55,7 +56,7 @@ export default function ReminderWindow() {
     }
   }
 
-  const shutdown = task?.force ? '强制关机' : '关机'
+  const shutdown = powerLabel(task?.action, task?.force)
   const disabled = !task || now >= task.targetAt || busy
   return (
     <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>

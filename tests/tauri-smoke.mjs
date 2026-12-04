@@ -126,14 +126,18 @@ try {
   await expect(page.getByRole('dialog')).toBeHidden()
   assert.equal((await snapshot()).value.task.status, 'idle')
 
-  const busyProtection = page.getByRole('checkbox', { name: '全屏或演示时跳过关机' })
+  await button('更多关机选项').click()
+  const busyProtection = page.getByRole('checkbox', { name: '全屏时跳过关机' })
   await expect(busyProtection).not.toBeChecked()
   await busyProtection.check()
+  await expect(busyProtection).toBeVisible()
+  await expect(busyProtection).toBeChecked()
   await button('开始关机任务').click()
   await button('修改睡眠恢复设置').click()
   await expect(page.getByRole('heading', { name: '睡眠期间错过任务时' })).toBeFocused()
   assert.equal((await snapshot()).value.task.status, 'idle')
   await button('倒计时关机').click()
+  await button('更多关机选项').click()
   await expect(busyProtection).toBeChecked()
   await button('开始关机任务').click()
   await button('确认并开始').click()
@@ -162,7 +166,10 @@ try {
   }
   await button('取消关机任务').click()
   await expect(button('开始关机任务')).toBeEnabled()
+  await button('更多关机选项').click()
   await busyProtection.uncheck()
+  await expect(busyProtection).toBeVisible()
+  await button('更多关机选项').click()
 
   await button('2 小时').click()
   await expect(page.getByRole('spinbutton', { name: '小时' })).toHaveValue('2')
@@ -310,15 +317,28 @@ try {
   await expect(page.getByText('模拟关机已触发，电脑仍在运行。')).toBeVisible()
 
   await button('更多关机选项').click()
-  const forceOption = page.getByRole('menuitem', { name: '开始强制关机任务' })
+  const forceOption = page.getByRole('menuitem', { name: '强制关机' })
+  const actionDividers = page.getByRole('menu').getByRole('separator')
+  await expect(actionDividers).toHaveCount(2)
+  for (const divider of await actionDividers.all()) {
+    await expect(divider).toHaveCSS('margin-left', '12px')
+    await expect(divider).toHaveCSS('margin-right', '12px')
+  }
+  await expect(forceOption.locator('[data-icon="thunderbolt"]')).toBeVisible()
   await expect(forceOption).toHaveClass(/ant-dropdown-menu-item-danger/)
   await forceOption.click()
+  await expect(button('开始强制关机任务')).toBeEnabled()
+  await expect(button('开始强制关机任务').locator('[data-icon="thunderbolt"]')).toBeVisible()
+  assert.notEqual((await snapshot()).value.task.status, 'running')
+  await button('开始强制关机任务').click()
   const forcedDialog = page.getByRole('dialog', { name: '强制关机提醒' })
   await expect(forcedDialog.getByRole('checkbox', { name: '不再提示' })).toHaveCount(0)
   await forcedDialog.getByRole('button', { name: '确认并开始' }).click()
   await expect(page.getByText('强制关机任务已启动')).toBeVisible()
   assert.equal((await snapshot()).value.task.task.force, true)
-  await button('取消关机任务').click()
+  await button('取消强制关机任务').click()
+  await button('更多关机选项').click()
+  await page.getByRole('menuitem', { name: '关机', exact: true }).click()
 
   const forced = await page.evaluate(() => window.shutdownApp.start({
     mode: 'datetime', targetAt: Date.now() + 2500
@@ -327,6 +347,22 @@ try {
   await expect(reminderPage.getByRole('banner')).toHaveText('即将强制关机')
   await expect(page.getByText('模拟强制关机已触发，电脑仍在运行。')).toBeVisible()
 
+
+  const { powerCapabilities } = (await snapshot()).value
+  for (const [action, label, available] of [
+    ['restart', '重启', true],
+    ['sleep', '睡眠', powerCapabilities.sleep],
+    ['hibernate', '休眠', powerCapabilities.hibernate]
+  ]) {
+    const scheduled = await page.evaluate(action => window.shutdownApp.start({
+      mode: 'datetime', targetAt: Date.now() + 1250, action
+    }, false), action)
+    assert.equal(scheduled.ok, available, JSON.stringify(scheduled))
+    if (available) {
+      assert.equal(scheduled.value.task.action, action)
+      await expect(page.getByText(`模拟${label}已触发，电脑仍在运行。`)).toBeVisible()
+    }
+  }
 
   sendWindowMessage(0x218, 4)
   const sleeping = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 750 }, false))

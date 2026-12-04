@@ -1,9 +1,23 @@
-import { ClockCircleOutlined, CloseOutlined, EllipsisOutlined, ExclamationCircleOutlined, PoweroffOutlined, SafetyOutlined } from '@ant-design/icons'
-import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Space, Tag } from 'antd'
+import {
+  ClockCircleOutlined, CloseOutlined, EllipsisOutlined, ExclamationCircleOutlined,
+  MoonOutlined, PoweroffOutlined, RedoOutlined, ReloadOutlined, SafetyOutlined, ThunderboltOutlined
+} from '@ant-design/icons'
+import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Tag } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
+import { useState } from 'react'
 import SchedulePresets, { durationFields } from './SchedulePresets'
-import type { CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
+import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
+import type { AppSnapshot, PowerAction, CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
 import { durationInSeconds, formatRemainingTime, formatShutdownTime, type Duration } from '../utils/scheduleTime'
+
+const powerIcons = {
+  shutdown: PoweroffOutlined,
+  restart: ReloadOutlined,
+  sleep: MoonOutlined,
+  hibernate: ClockCircleOutlined,
+  forceShutdown: ThunderboltOutlined,
+  forceRestart: RedoOutlined
+} satisfies Record<PowerChoice, typeof PoweroffOutlined>
 
 type SchedulePanelProps = {
   mode: ScheduleRequest['mode']
@@ -21,19 +35,35 @@ type SchedulePanelProps = {
   ready: boolean
   onDurationChange: (key: keyof Duration, value: number) => void
   onDateChange: (value: Dayjs | null) => void
+  choice: PowerChoice
+  onChoiceChange: (choice: PowerChoice) => void
+  capabilities: AppSnapshot['powerCapabilities']
+  taskAction?: PowerAction
   force: boolean
   recoverySummary: string
   skipWhenBusy: boolean
   onSkipWhenBusyChange: (enabled: boolean) => void
-  onStart: (force: boolean) => void
+  onStart: () => void
   onCancel: () => void
 }
 
 export default function SchedulePanel({
-  mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary,
+  mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
   skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect
 }: SchedulePanelProps) {
-  const shutdown = force ? '强制关机' : '关机'
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const selected = powerChoices[choice]
+  const SelectedIcon = powerIcons[choice]
+  const action = taskActive ? taskAction : selected.action
+  const shutdown = powerLabel(action, taskActive ? force : selected.force)
+  const suspends = action === 'sleep' || action === 'hibernate'
+  const options = (Object.keys(powerChoices) as PowerChoice[]).filter(key => key !== choice).map(key => {
+    const { action, force } = powerChoices[key]
+    const disabled = !supportsPowerAction(action, capabilities)
+    const label = powerLabel(action, force)
+    const Icon = powerIcons[key]
+    return { key, label: disabled ? `${label}（设备不可用）` : label, icon: <Icon aria-hidden />, danger: force, disabled }
+  })
   const preview = mode === 'countdown'
     ? now + durationInSeconds(duration) * 1000
     : date?.valueOf()
@@ -62,23 +92,23 @@ export default function SchedulePanel({
             <Tag color={force ? 'red' : 'blue'}>{executing ? '执行中' : '计时中'}</Tag>
           </div>
           <div className="time-card my-4 py-7 text-center">
-            <div className="text-xs text-(--muted-text)">{executing ? '请等待 Windows 完成关机' : `距离${shutdown}还有`}</div>
+            <div className="text-xs text-(--muted-text)">{executing ? `请等待 Windows 完成${shutdown}` : `距离${shutdown}还有`}</div>
             <div className="countdown mt-3 text-[52px] font-semibold tracking-tight text-(--accent-text)">
               {executing ? `正在${shutdown}` : formatRemainingTime(targetAt!, now)}
             </div>
             <div className="mt-2 text-sm text-(--secondary-text)">{targetAt && formatShutdownTime(targetAt)}</div>
           </div>
-          <Alert type="warning" showIcon title={force ? '到时将强制关机，请保存工作' : '到时会请求 Windows 关机，请保存工作'} />
+          <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
           <Button
             className="mt-5"
             block
             size="large"
-            aria-label="取消关机任务"
+            aria-label={`取消${shutdown}任务`}
             disabled={executing || busy}
             loading={busy}
             onClick={onCancel}
           >
-            取消关机任务
+            取消{shutdown}任务
           </Button>
         </section>
       ) : (
@@ -143,54 +173,85 @@ export default function SchedulePanel({
           <div className="mb-5 flex items-center gap-2 text-xs text-(--muted-text)">
             <ClockCircleOutlined />
             <span>
-              预计关机{' '}
+              预计{shutdown}{' '}
               <span className="ml-1 text-(--secondary-text)">
                 {preview && Number.isFinite(new Date(preview).getTime()) ? formatShutdownTime(preview) : '请先选择时间'}
               </span>
             </span>
           </div>
-          <div className="mb-4">
-            <Checkbox
-              checked={skipWhenBusy}
-              disabled={!ready || busy}
-              onChange={event => onSkipWhenBusyChange(event.target.checked)}
-            >
-              全屏或演示时跳过关机
-            </Checkbox>
-          </div>
-          <Space.Compact block>
+          <div className="flex gap-2">
             <Button
               className="grow"
               type="primary"
               size="large"
-              aria-label="开始关机任务"
-              icon={<PoweroffOutlined style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }} />}
+              danger={selected.force}
+              aria-label={`开始${shutdown}任务`}
+              icon={<SelectedIcon aria-hidden style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }} />}
               loading={busy}
               disabled={!ready}
-              onClick={() => onStart(false)}
+              onClick={onStart}
             >
-              开始关机任务
+              开始{shutdown}任务
             </Button>
             <Dropdown
               disabled={!ready || busy}
+              open={optionsOpen}
+              onOpenChange={(open, { source }) => {
+                if (source === 'trigger') {
+                  setOptionsOpen(open)
+                }
+              }}
               trigger={['click']}
               placement="bottomRight"
               menu={{
-                items: [{ key: 'force', label: '开始强制关机任务', danger: true }],
-                onClick: () => onStart(true)
+                items: [
+                  ...options.filter(option => !option.danger),
+                  { key: 'force-divider', type: 'divider', className: 'power-action-divider' },
+                  ...options.filter(option => option.danger),
+                  { key: 'skip-divider', type: 'divider', className: 'power-action-divider' },
+                  {
+                    key: 'skipWhenBusy',
+                    label: (
+                      <Checkbox
+                        checked={skipWhenBusy}
+                        disabled={!ready || busy}
+                        onClick={event => event.stopPropagation()}
+                        onChange={event => onSkipWhenBusyChange(event.target.checked)}
+                      >
+                        全屏时跳过{shutdown}
+                      </Checkbox>
+                    )
+                  }
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'skipWhenBusy') {
+                    onSkipWhenBusyChange(!skipWhenBusy)
+                  } else {
+                    onChoiceChange(key as PowerChoice)
+                    setOptionsOpen(false)
+                  }
+                }
               }}
             >
-              <Button type="primary" size="large" disabled={!ready || busy} aria-label="更多关机选项" icon={<EllipsisOutlined />} />
+              <Button
+                type="default"
+                size="large"
+                disabled={!ready || busy}
+                aria-label="更多关机选项"
+                aria-haspopup="menu"
+                aria-expanded={optionsOpen}
+                icon={<EllipsisOutlined />}
+              />
             </Dropdown>
-          </Space.Compact>
+          </div>
         </section>
       )}
       <div className="mt-4 flex items-start gap-2 px-1 text-xs leading-5 text-(--hint-text)">
         <SafetyOutlined className="mt-1" />
         <span>
-          最小化到托盘后，关机任务会继续运行。
+          最小化到托盘后，{shutdown}任务会继续运行。
           <br />
-          到时会自动关闭电脑，未保存内容可能丢失
+          {suspends ? `到时电脑将进入${shutdown}状态` : `到时会自动${shutdown}，未保存内容可能丢失`}
         </span>
       </div>
       {taskActive && (
@@ -201,7 +262,7 @@ export default function SchedulePanel({
             {skipWhenBusy && (
               <>
                 <br />
-                全屏或演示时跳过关机
+                全屏时跳过{shutdown}
               </>
             )}
           </span>

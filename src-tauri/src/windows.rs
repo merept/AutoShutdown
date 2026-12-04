@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{now, publish, reminders, scheduler::{shutdown_label, ResumeOutcome}, Desktop};
+use crate::{now, publish, reminders, scheduler::{PowerAction, ResumeOutcome}, Desktop};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 const TIMER_ID: usize = 0x4155;
@@ -85,7 +85,7 @@ unsafe extern "system" fn window_proc(
                             reminders::notify(app, &message);
                         }
                     }
-                    ResumeOutcome::Execute { force } => dispatch_shutdown(app, force),
+                    ResumeOutcome::Execute { .. } => dispatch_power_action(app),
                     ResumeOutcome::Delayed => {
                         reminders::hide(app);
                         reminders::log(app, "task_delayed reason=sleep");
@@ -94,20 +94,20 @@ unsafe extern "system" fn window_proc(
                 }
             }
             (WM_TIMER, TIMER_ID) => {
-                let (due, reminder, force) = {
+                let (due, reminder, power) = {
                     let mut state = desktop.state.lock().unwrap();
                     let current_time = now();
                     let due = state.scheduler.tick(current_time);
                     let reminder = state.scheduler.reminder(current_time).filter(|_| {
                         !state.scheduler.should_skip_busy(is_fullscreen_or_presenting)
                     });
-                    (due, reminder, state.scheduler.is_forced())
+                    (due, reminder, state.scheduler.power_action())
                 };
                 if let Some(reminder) = reminder {
-                    reminders::present(app, reminder, force);
+                    reminders::present(app, reminder, power);
                 }
                 if due {
-                    dispatch_shutdown(app, force);
+                    dispatch_power_action(app);
                 }
                 return 0;
             }
@@ -128,12 +128,13 @@ fn is_fullscreen_or_presenting() -> bool {
     result >= 0 && matches!(state, QUNS_BUSY | QUNS_PRESENTATION_MODE | QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
-fn dispatch_shutdown(app: &AppHandle, force: bool) {
+fn dispatch_power_action(app: &AppHandle) {
     reminders::hide(app);
-    let skipped = {
+    let (skipped, (action, force)) = {
         let desktop = app.state::<Desktop>();
         let mut state = desktop.state.lock().unwrap();
-        state.scheduler.skip_busy_shutdown(is_fullscreen_or_presenting)
+        let power = state.scheduler.power_action();
+        (state.scheduler.skip_busy_shutdown(is_fullscreen_or_presenting), power)
     };
     if skipped {
         reminders::log(app, "task_skipped reason=fullscreen_or_presentation");
@@ -141,12 +142,12 @@ fn dispatch_shutdown(app: &AppHandle, force: bool) {
         return;
     }
 
-    reminders::log(app, &format!("task_executing force={force}"));
+    reminders::log(app, &format!("task_executing action={action:?} force={force}"));
     publish(app);
 
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(message) = execute_shutdown(force) {
+        if let Err(message) = execute_power_action(action, force) {
             reminders::log(&app, &format!("task_execution_error error={message}"));
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || {
@@ -160,15 +161,29 @@ fn dispatch_shutdown(app: &AppHandle, force: bool) {
             });
         } else {
             reminders::log(&app, "task_execution_accepted");
+            if action.suspends() {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    handle.state::<Desktop>().state.lock().unwrap().scheduler.execution_complete();
+                    publish(&handle);
+                });
+            }
         }
     });
 }
 
 #[cfg(all(feature = "real-shutdown", not(debug_assertions)))]
-fn execute_shutdown(force: bool) -> Result<(), String> {
-    let shutdown = shutdown_label(force);
+fn execute_power_action(action: PowerAction, force: bool) -> Result<(), String> {
+    let shutdown = action.label(force);
     if tauri::is_dev() {
         return Err(format!("模拟{shutdown}已触发，电脑仍在运行。"));
+    }
+    if action.suspends() {
+        if !power_capabilities().supports(action) {
+            return Err(format!("当前设备无法{shutdown}。"));
+        }
+        return suspend(action == PowerAction::Hibernate)
+            .map_err(|error| format!("Windows 未接受{shutdown}请求：{error}"));
     }
     use std::{
         ffi::OsString,
@@ -183,14 +198,14 @@ fn execute_shutdown(force: bool) -> Result<(), String> {
         GetSystemDirectoryW(directory.as_mut_ptr(), directory.len() as u32)
     } as usize;
     if length == 0 || length >= directory.len() {
-        return Err("无法定位 Windows 系统目录，关机请求未提交。".into());
+        return Err(format!("无法定位 Windows 系统目录，{shutdown}请求未提交。"));
     }
     let executable = PathBuf::from(OsString::from_wide(&directory[..length])).join("shutdown.exe");
     let status = Command::new(executable)
-        .args(shutdown_args(force))
+        .args(shutdown_args(action, force))
         .creation_flags(0x08000000)
         .status()
-        .map_err(|error| format!("无法启动 Windows 关机命令：{error}"))?;
+        .map_err(|error| format!("无法启动 Windows {shutdown}命令：{error}"))?;
     if status.success() {
         Ok(())
     } else {
@@ -202,26 +217,109 @@ fn execute_shutdown(force: bool) -> Result<(), String> {
 }
 
 #[cfg(not(all(feature = "real-shutdown", not(debug_assertions))))]
-fn execute_shutdown(force: bool) -> Result<(), String> {
-    Err(format!("模拟{}已触发，电脑仍在运行。", shutdown_label(force)))
+fn execute_power_action(action: PowerAction, force: bool) -> Result<(), String> {
+    Err(format!("模拟{}已触发，电脑仍在运行。", action.label(force)))
 }
 
 #[cfg(any(test, all(feature = "real-shutdown", not(debug_assertions))))]
-fn shutdown_args(force: bool) -> &'static [&'static str] {
-    if force {
-        &["/s", "/t", "0", "/f"]
-    } else {
-        &["/s", "/t", "0"]
+fn shutdown_args(action: PowerAction, force: bool) -> &'static [&'static str] {
+    match (action, force) {
+        (PowerAction::Shutdown, false) => &["/s", "/t", "0"],
+        (PowerAction::Shutdown, true) => &["/s", "/t", "0", "/f"],
+        (PowerAction::Restart, false) => &["/r", "/t", "0"],
+        (PowerAction::Restart, true) => &["/r", "/t", "0", "/f"],
+        _ => unreachable!("suspend actions use SetSuspendState"),
     }
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct PowerCapabilities {
+    sleep: bool,
+    hibernate: bool,
+}
+
+impl PowerCapabilities {
+    pub fn supports(self, action: PowerAction) -> bool {
+        match action {
+            PowerAction::Sleep => self.sleep,
+            PowerAction::Hibernate => self.hibernate,
+            _ => true,
+        }
+    }
+}
+
+pub fn power_capabilities() -> PowerCapabilities {
+    use windows_sys::Win32::System::{
+        Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES},
+        SystemServices::HIBERFILE_TYPE_REDUCED,
+    };
+
+    let mut capabilities = SYSTEM_POWER_CAPABILITIES::default();
+    let available = unsafe { GetPwrCapabilities(&mut capabilities) };
+    PowerCapabilities {
+        sleep: available && (capabilities.SystemS1 || capabilities.SystemS2 || capabilities.SystemS3 || capabilities.AoAc),
+        hibernate: available && capabilities.SystemS4 && capabilities.HiberFilePresent
+            && u32::from(capabilities.HiberFileType) != HIBERFILE_TYPE_REDUCED,
+    }
+}
+
+#[cfg(all(feature = "real-shutdown", not(debug_assertions)))]
+fn suspend(hibernate: bool) -> io::Result<()> {
+    use std::{mem::size_of, ptr::{null, null_mut}};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, GetLastError, LUID},
+        Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED,
+            SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY},
+        System::{Power::SetSuspendState, Threading::{GetCurrentProcess, OpenProcessToken}},
+    };
+
+    let mut luid = LUID::default();
+    if unsafe { LookupPrivilegeValueW(null(), SE_SHUTDOWN_NAME, &mut luid) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut token = null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let requested = TOKEN_PRIVILEGES {
+        PrivilegeCount: 1,
+        Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }],
+    };
+    let mut previous = TOKEN_PRIVILEGES::default();
+    let mut length = 0;
+    let result = unsafe {
+        let adjusted = AdjustTokenPrivileges(token, 0, &requested, size_of::<TOKEN_PRIVILEGES>() as u32, &mut previous, &mut length);
+        let error = GetLastError();
+        let result = if adjusted == 0 || error != 0 {
+            Err(io::Error::from_raw_os_error(error as i32))
+        } else {
+            let result = if SetSuspendState(hibernate, false, false) {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            };
+            AdjustTokenPrivileges(token, 0, &previous, 0, null_mut(), null_mut());
+            result
+        };
+        CloseHandle(token);
+        result
+    };
+    result
 }
 
 #[cfg(test)]
 mod tests {
-    use super::shutdown_args;
+    use super::{shutdown_args, PowerAction};
+
+    #[test]
+    fn restart_uses_restart_flag_and_only_forced_restart_adds_force() {
+        assert_eq!(shutdown_args(PowerAction::Restart, false), ["/r", "/t", "0"]);
+        assert_eq!(shutdown_args(PowerAction::Restart, true), ["/r", "/t", "0", "/f"]);
+    }
 
     #[test]
     fn only_forced_shutdown_includes_force_flag() {
-        assert_eq!(shutdown_args(false), ["/s", "/t", "0"]);
-        assert_eq!(shutdown_args(true), ["/s", "/t", "0", "/f"]);
+        assert_eq!(shutdown_args(PowerAction::Shutdown, false), ["/s", "/t", "0"]);
+        assert_eq!(shutdown_args(PowerAction::Shutdown, true), ["/s", "/t", "0", "/f"]);
     }
 }

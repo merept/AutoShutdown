@@ -7,7 +7,7 @@ mod updates;
 mod windows;
 
 use chrono::{Local, TimeZone, Timelike};
-use scheduler::{ScheduleRequest, Scheduler, SleepRecovery, Status, TaskSnapshot};
+use scheduler::{PowerAction, ScheduleRequest, Scheduler, SleepRecovery, Status, TaskSnapshot};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -150,10 +150,12 @@ struct WindowState {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AppSnapshot {
     task: TaskSnapshot,
     preferences: Preferences,
     window: WindowState,
+    power_capabilities: windows::PowerCapabilities,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +210,7 @@ fn snapshot(app: AppHandle) -> AppSnapshot {
     AppSnapshot {
         task,
         preferences,
+        power_capabilities: windows::power_capabilities(),
         window: WindowState {
             maximized: main_window(&app).is_maximized().unwrap_or(false),
         },
@@ -221,11 +224,13 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         Some(task) => Local
             .timestamp_millis_opt(task.target_at)
             .single()
-            .map(|time| format!("{}时间：{}", scheduler::shutdown_label(task.force), time.format("%Y/%m/%d %H:%M:%S")))
-            .unwrap_or_else(|| "关机任务已安排".into()),
+            .map(|time| format!("{}时间：{}", task.action.label(task.force), time.format("%Y/%m/%d %H:%M:%S")))
+            .unwrap_or_else(|| format!("{}任务已安排", task.action.label(task.force))),
         None => "当前没有关机任务".into(),
     };
     let _ = desktop.tray_status.set_text(&text);
+    let label = value.task.task.as_ref().map_or("关机", |task| task.action.label(task.force));
+    let _ = desktop.tray_cancel.set_text(format!("取消{label}任务"));
     let _ = desktop
         .tray_cancel
         .set_enabled(value.task.status == Status::Running);
@@ -274,8 +279,13 @@ fn start(
     skip_warning: bool,
     force: Option<bool>,
     skip_when_busy: Option<bool>,
+    action: Option<PowerAction>,
 ) -> Result<TaskSnapshot, String> {
-    let force = force.unwrap_or(false);
+    let action = action.unwrap_or_default();
+    let force = force.unwrap_or(false) && !action.suspends();
+    if !windows::power_capabilities().supports(action) {
+        return Err(format!("当前设备无法{}。", action.label(force)));
+    }
     let desktop = app.state::<Desktop>();
     {
         let mut state = desktop.state.lock().unwrap();
@@ -310,9 +320,9 @@ fn start(
         }
         let sleep_recovery = state.preferences.sleep_recovery;
         state.scheduler.start(
-            request, started_at, force, sleep_recovery, skip_when_busy.unwrap_or_default(),
+            request, started_at, (action, force), sleep_recovery, skip_when_busy.unwrap_or_default(),
         )?;
-        reminders::log(&app, &format!("task_started mode={} target_at={target_at} force={force}",
+        reminders::log(&app, &format!("task_started mode={} target_at={target_at} action={action:?} force={force}",
             if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
         ));
         state.exit_pending = false;
@@ -531,7 +541,7 @@ fn hide_window(app: &AppHandle) -> Result<(), String> {
             .notification()
             .builder()
             .title("AutoShutdown 仍在运行")
-            .body("关机任务会继续运行，双击托盘图标可打开窗口。")
+            .body("计划任务会继续运行，双击托盘图标可打开窗口。")
             .show();
         state.preferences.tray_hint_seen = true;
         if let Err(error) = state.preferences.save(&desktop.preferences_path) {
@@ -586,7 +596,8 @@ fn close_window(app: AppHandle, action: WindowCloseAction) -> Result<WindowClose
                 return Ok(WindowCloseResult::ConfirmExit);
             }
             if snapshot.status == Status::Executing {
-                return Err("已提交关机请求，无法再取消。".into());
+                let (action, force) = state.scheduler.power_action();
+                return Err(format!("已提交{}请求，无法再取消。", action.label(force)));
             }
             state.scheduler.cancel()?;
         }

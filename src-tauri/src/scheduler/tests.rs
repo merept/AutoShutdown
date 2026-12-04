@@ -4,7 +4,7 @@ use super::*;
 fn validates_dates_and_countdowns() {
     let mut scheduler = Scheduler::default();
     assert!(scheduler
-        .start(ScheduleRequest::Datetime { target_at: 1000 }, 1000, false, SleepRecovery::default(), false)
+        .start(ScheduleRequest::Datetime { target_at: 1000 }, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false)
         .is_err());
     assert!(scheduler
         .start(
@@ -14,7 +14,7 @@ fn validates_dates_and_countdowns() {
                 seconds: 0
             },
             1000,
-            false,
+            (PowerAction::Shutdown, false),
             SleepRecovery::default(),
             false,
         )
@@ -27,7 +27,7 @@ fn validates_dates_and_countdowns() {
                 seconds: 0
             },
             1000,
-            false,
+            (PowerAction::Shutdown, false),
             SleepRecovery::default(),
             false,
         )
@@ -40,7 +40,7 @@ fn validates_dates_and_countdowns() {
                 seconds: 1,
             },
             1000,
-            false,
+            (PowerAction::Shutdown, false),
             SleepRecovery::default(),
             false,
         )
@@ -52,11 +52,11 @@ fn validates_dates_and_countdowns() {
 fn only_one_task_can_execute_and_cancelled_tasks_stay_cancelled() {
     let mut scheduler = Scheduler::default();
     let request = ScheduleRequest::Datetime { target_at: 2000 };
-    scheduler.start(request, 1000, false, SleepRecovery::default(), false).unwrap();
-    assert!(scheduler.start(request, 1000, false, SleepRecovery::default(), false).is_err());
+    scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false).unwrap();
+    assert!(scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false).is_err());
     scheduler.cancel().unwrap();
     assert!(!scheduler.tick(2000));
-    scheduler.start(request, 1000, false, SleepRecovery::default(), false).unwrap();
+    scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false).unwrap();
     assert!(!scheduler.tick(1999));
     assert!(scheduler.tick(2000));
     assert!(!scheduler.tick(3000));
@@ -69,13 +69,13 @@ fn only_one_task_can_execute_and_cancelled_tasks_stay_cancelled() {
 fn sleep_misses_are_cancelled_and_future_targets_resume() {
     let mut scheduler = Scheduler::default();
     let request = ScheduleRequest::Datetime { target_at: 2000 };
-    scheduler.start(request, 1000, false, SleepRecovery::default(), false).unwrap();
+    scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false).unwrap();
     scheduler.suspend();
     assert!(!scheduler.tick(2500));
     assert_eq!(scheduler.resume(2500), ResumeOutcome::Cancelled);
     assert_eq!(scheduler.snapshot().status, Status::Missed);
     assert!(!scheduler.tick(3000));
-    scheduler.start(request, 1000, false, SleepRecovery::default(), false).unwrap();
+    scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), false).unwrap();
     scheduler.suspend();
     assert_eq!(scheduler.resume(1999), ResumeOutcome::Unchanged);
     assert_eq!(scheduler.resume(2000), ResumeOutcome::Unchanged);
@@ -86,7 +86,7 @@ fn sleep_misses_are_cancelled_and_future_targets_resume() {
 fn recovery_reuses_task_and_counts_delay_from_latest_resume() {
     let mut scheduler = Scheduler::default();
     let recovery = SleepRecovery { mode: SleepRecoveryMode::Delay, delay_minutes: 5 };
-    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, true, recovery, false).unwrap();
+    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, (PowerAction::Shutdown, true), recovery, false).unwrap();
     let original = scheduler.snapshot().task.unwrap();
     scheduler.suspend();
     assert_eq!(scheduler.resume(2000), ResumeOutcome::Delayed);
@@ -108,7 +108,7 @@ fn recovery_reuses_task_and_counts_delay_from_latest_resume() {
 fn immediate_recovery_claims_execution_once() {
     let mut scheduler = Scheduler::default();
     let recovery = SleepRecovery { mode: SleepRecoveryMode::Immediate, ..SleepRecovery::default() };
-    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, true, recovery, false).unwrap();
+    scheduler.start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, (PowerAction::Shutdown, true), recovery, false).unwrap();
     scheduler.suspend();
     assert_eq!(scheduler.resume(2000), ResumeOutcome::Execute { force: true });
     assert_eq!(scheduler.resume(2001), ResumeOutcome::Unchanged);
@@ -119,7 +119,7 @@ fn immediate_recovery_claims_execution_once() {
 #[test]
 fn reminders_follow_current_band_and_reset_after_delay() {
     let mut scheduler = Scheduler::default();
-    scheduler.start(ScheduleRequest::Datetime { target_at: 600_000 }, 0, true, SleepRecovery::default(), false).unwrap();
+    scheduler.start(ScheduleRequest::Datetime { target_at: 600_000 }, 0, (PowerAction::Shutdown, true), SleepRecovery::default(), false).unwrap();
     assert_eq!(scheduler.reminder(299_999), None);
     assert_eq!(scheduler.reminder(300_000), Some(Reminder::FiveMinutes));
     assert_eq!(scheduler.reminder(300_250), None);
@@ -131,10 +131,10 @@ fn reminders_follow_current_band_and_reset_after_delay() {
     assert!(!scheduler.tick(600_000));
     assert_eq!(scheduler.reminder(600_000), Some(Reminder::FiveMinutes));
     assert_eq!(scheduler.snapshot().task.unwrap().target_at, 900_000);
-    assert!(scheduler.is_forced());
+    assert_eq!(scheduler.power_action(), (PowerAction::Shutdown, true));
 
     let mut short = Scheduler::default();
-    short.start(ScheduleRequest::Datetime { target_at: 45_000 }, 0, false, SleepRecovery::default(), false).unwrap();
+    short.start(ScheduleRequest::Datetime { target_at: 45_000 }, 0, (PowerAction::Shutdown, false), SleepRecovery::default(), false).unwrap();
     assert_eq!(short.reminder(0), Some(Reminder::OneMinute));
     assert_eq!(short.reminder(15_000), Some(Reminder::Final));
 }
@@ -144,7 +144,7 @@ fn busy_protection_can_skip_only_an_opted_in_due_task() {
     let mut scheduler = Scheduler::default();
     let request = ScheduleRequest::Datetime { target_at: 2000 };
     for enabled in [false, true] {
-        scheduler.start(request, 1000, false, SleepRecovery::default(), enabled).unwrap();
+        scheduler.start(request, 1000, (PowerAction::Shutdown, false), SleepRecovery::default(), enabled).unwrap();
         assert_eq!(scheduler.should_skip_busy(|| true), enabled);
         assert!(!scheduler.should_skip_busy(|| false));
         assert!(scheduler.tick(2000));
@@ -168,7 +168,7 @@ fn immediate_resume_can_skip_for_busy_protection() {
         ..SleepRecovery::default()
     };
     scheduler
-        .start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, true, recovery, true)
+        .start(ScheduleRequest::Datetime { target_at: 2000 }, 1000, (PowerAction::Shutdown, true), recovery, true)
         .unwrap();
     scheduler.suspend();
     assert_eq!(scheduler.resume(2000), ResumeOutcome::Execute { force: true });
@@ -176,4 +176,30 @@ fn immediate_resume_can_skip_for_busy_protection() {
     assert_eq!(scheduler.snapshot().status, Status::Skipped);
     assert_eq!(scheduler.resume(2001), ResumeOutcome::Unchanged);
     assert!(!scheduler.tick(3000));
+}
+
+#[test]
+fn completed_sleep_allows_scheduling_a_new_action() {
+    let mut scheduler = Scheduler::default();
+    scheduler.start(
+        ScheduleRequest::Datetime { target_at: 2000 },
+        1000,
+        (PowerAction::Sleep, false),
+        SleepRecovery::default(),
+        false,
+    ).unwrap();
+
+    assert!(scheduler.tick(2000));
+    assert_eq!(scheduler.power_action(), (PowerAction::Sleep, false));
+    scheduler.execution_complete();
+    assert_eq!(scheduler.snapshot().status, Status::Idle);
+    assert!(scheduler.snapshot().task.is_none());
+    assert!(!scheduler.tick(3000));
+    assert!(scheduler.start(
+        ScheduleRequest::Datetime { target_at: 4000 },
+        3000,
+        (PowerAction::Restart, false),
+        SleepRecovery::default(),
+        false,
+    ).is_ok());
 }

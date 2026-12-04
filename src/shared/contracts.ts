@@ -1,13 +1,15 @@
-export type ScheduleRequest =
+export type PowerAction = 'shutdown' | 'restart' | 'sleep' | 'hibernate'
+export type ScheduleRequest = { action?: PowerAction } & (
   | { mode: 'countdown'; hours: number; minutes: number; seconds: number }
   | { mode: 'datetime'; targetAt: number }
+)
 export type SleepRecovery = {
   mode: 'cancel' | 'immediate' | 'delay'
   delayMinutes: number
 }
 export type TaskSnapshot = {
   status: 'idle' | 'running' | 'executing' | 'error' | 'missed' | 'skipped'
-  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; force: boolean; sleepRecovery: SleepRecovery; skipWhenBusy: boolean }
+  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; action?: PowerAction; force: boolean; sleepRecovery: SleepRecovery; skipWhenBusy: boolean }
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
@@ -32,7 +34,7 @@ export type CountdownEdit =
   | { action: 'removeHistory'; mode: ScheduleRequest['mode']; seconds: number }
   | { action: 'clearHistory'; mode: ScheduleRequest['mode'] }
 export type WindowState = { maximized: boolean }
-export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState }
+export type AppSnapshot = { task: TaskSnapshot; preferences: Preferences; window: WindowState; powerCapabilities?: { sleep: boolean; hibernate: boolean } }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 export type AvailableUpdate = { version: string; notes: string | null }
 export type UpdateProgress = { stage: 'downloading'; percent: number | null } | { stage: 'installing' }

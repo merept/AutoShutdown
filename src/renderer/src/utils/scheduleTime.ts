@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import type { ScheduleRequest } from '../../../shared/contracts'
 
-export type Duration = Omit<Extract<ScheduleRequest, { mode: 'countdown' }>, 'mode'>
+export type Duration = Omit<Extract<ScheduleRequest, { mode: 'countdown' }>, 'mode' | 'action'>
 
 export function durationInSeconds({ hours, minutes, seconds }: Duration) {
   return hours * 3600 + minutes * 60 + seconds

@@ -1,9 +1,12 @@
 import { Alert, Button, Checkbox, Modal } from 'antd'
-import type { WindowCloseAction } from '../../../shared/contracts'
+import { powerLabel } from '../utils/powerAction'
+import type { PowerAction, WindowCloseAction } from '../../../shared/contracts'
 
 type AppDialogsProps = {
   warningOpen: boolean
   skipWhenBusy: boolean
+  action?: PowerAction
+  activeAction: string
   force: boolean
   recoverySummary: string
   skip: boolean
@@ -27,22 +30,24 @@ type AppDialogsProps = {
 }
 
 export default function AppDialogs({
-  warningOpen, skipWhenBusy, force, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
+  warningOpen, skipWhenBusy, force, action, activeAction, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
   onSkipChange, afterWarningClose, onWarningCancel, onOpenSleepRecoverySettings, onWarningConfirm, onExitCancel, onExitConfirm,
   onClosePromptCancel, onRememberCloseChange, onWindowClose
 }: AppDialogsProps) {
+  const label = powerLabel(action, force)
+  const suspends = action === 'sleep' || action === 'hibernate'
   const confirmExit = closePrompt === 'confirmExit'
   const remember = closePrompt === 'ask' && rememberClose
   const closeMessage = confirmExit
     ? executing
-      ? '关机请求已提交给 Windows，软件无法撤销该请求。'
-      : '退出“自动关机”会结束当前关机任务。最小化到托盘可让任务继续运行。'
+      ? `${activeAction}请求已提交给 Windows，软件无法撤销该请求。`
+      : `退出“自动关机”会结束当前${activeAction}任务。最小化到托盘可让任务继续运行。`
     : '请选择最小化到托盘或退出“自动关机”。'
 
   return (
     <>
       <Modal
-        title={force ? '强制关机提醒' : '普通关机提醒'}
+        title={`${!force && !suspends ? '普通' : ''}${label}提醒`}
         open={warningOpen}
         okText="确认并开始"
         cancelText="返回修改"
@@ -62,8 +67,10 @@ export default function AppDialogs({
       >
         <p className="leading-7">
           {force
-            ? '到达设定时间后，电脑将强制关机，未保存内容可能丢失，请提前保存。'
-            : '到达设定时间后，应用会请求 Windows 关机。未保存的应用可能阻止关机，请提前保存。'}
+            ? `到达设定时间后，电脑将${label}，未保存内容可能丢失，请提前保存。`
+            : suspends
+              ? `到达设定时间后，应用会请求 Windows 进入${label}状态。`
+              : `到达设定时间后，应用会请求 Windows ${label}。未保存的应用可能阻止${label}，请提前保存。`}
         </p>
         <p className="mb-3">
           {recoverySummary}
@@ -77,7 +84,7 @@ export default function AppDialogs({
             修改设置
           </Button>
         </p>
-        {skipWhenBusy && <p className="mb-3">全屏或演示时跳过关机。</p>}
+        {skipWhenBusy && <p className="mb-3">全屏时跳过{label}。</p>}
         {error && <Alert type="error" showIcon title={error} className="mb-3" />}
         {!force && (
           <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>
@@ -98,11 +105,11 @@ export default function AppDialogs({
         onCancel={onExitCancel}
         onOk={onExitConfirm}
       >
-        <p>退出将取消当前关机任务，确定退出软件吗？</p>
+        <p>退出将取消当前{activeAction}任务，确定退出软件吗？</p>
         {error && <Alert type="error" title={error} showIcon />}
       </Modal>
       <Modal
-        title={confirmExit ? '结束关机任务？' : '关闭窗口'}
+        title={confirmExit ? `结束${activeAction}任务？` : '关闭窗口'}
         open={closePrompt !== null}
         closable={!closing}
         keyboard={!closing}

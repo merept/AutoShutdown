@@ -12,6 +12,7 @@ let exitListener: () => void
 const defaultRecovery = { mode: 'cancel', delayMinutes: 5 } as const
 
 beforeEach(() => {
+  localStorage.clear()
   value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', sleepRecovery: defaultRecovery, checkForUpdatesOnStartup: false }, window: { maximized: false } }
 
   api = {
@@ -46,12 +47,25 @@ beforeEach(() => {
 it('勾选全屏避让后将选项传给本次任务', async () => {
   value.preferences.skipWarning = true
   render(<App />)
-  const option = await screen.findByRole('checkbox', { name: '全屏或演示时跳过关机' })
+  const moreOptions = await screen.findByRole('button', { name: '更多关机选项' })
+  expect(screen.queryByRole('checkbox', { name: '全屏时跳过关机' })).not.toBeInTheDocument()
+  await userEvent.click(moreOptions)
+  const menu = await screen.findByRole('menu')
+  const option = within(menu).getByRole('checkbox', { name: '全屏时跳过关机' })
+  const [, divider] = within(menu).getAllByRole('separator')
+  expect(divider.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(option).not.toBeChecked()
+  await userEvent.click(option)
+  expect(option).toBeChecked()
+  expect(moreOptions).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click(option.closest('[role="menuitem"]')!)
+  expect(moreOptions).toHaveAttribute('aria-expanded', 'true')
+  expect(option).not.toBeChecked()
+  await userEvent.click(option)
   await userEvent.click(screen.getByRole('button', { name: '定时关机' }))
-  expect(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '更多关机选项' }))
+  expect(await screen.findByRole('checkbox', { name: '全屏时跳过关机' })).toBeChecked()
   await userEvent.click(screen.getByRole('button', { name: '倒计时关机' }))
-  await userEvent.click(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' }))
   await userEvent.click(screen.getByRole('button', { name: '开始关机任务' }))
   expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, true, false, true)
 })
@@ -218,14 +232,16 @@ it('保存关闭设置时选项保持可用，最后一次选择生效', async (
 it('从确认弹窗定位到睡眠恢复设置且保留任务草稿', async () => {
   const user = userEvent.setup()
   render(<App />)
-  await user.click(await screen.findByRole('checkbox', { name: '全屏或演示时跳过关机' }))
+  await user.click(await screen.findByRole('button', { name: '更多关机选项' }))
+  await user.click(await screen.findByRole('checkbox', { name: '全屏时跳过关机' }))
   await user.click(screen.getByRole('button', { name: '开始关机任务' }))
   const dialog = screen.getByRole('dialog', { name: '普通关机提醒' })
   await user.click(within(dialog).getByRole('button', { name: '修改睡眠恢复设置' }))
   expect(await screen.findByRole('heading', { name: '睡眠期间错过任务时' })).toBeVisible()
   expect(api.start).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '倒计时关机' }))
-  expect(screen.getByRole('checkbox', { name: '全屏或演示时跳过关机' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: '更多关机选项' }))
+  expect(await screen.findByRole('checkbox', { name: '全屏时跳过关机' })).toBeChecked()
   expect(screen.getByRole('spinbutton', { name: '分钟' })).toHaveValue('30')
 })
 
@@ -333,7 +349,9 @@ it('强制关机必须确认，即使普通关机提醒已关闭', async () => {
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: '更多关机选项' }))
-  await user.click(await screen.findByRole('menuitem', { name: '开始强制关机任务' }))
+  await user.click(await screen.findByRole('menuitem', { name: '强制关机' }))
+  expect(api.start).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '开始强制关机任务' }))
   const dialog = await screen.findByRole('dialog', { name: '强制关机提醒' })
   expect(within(dialog).queryByRole('checkbox', { name: '不再提示' })).not.toBeInTheDocument()
   expect(api.start).not.toHaveBeenCalled()
@@ -363,4 +381,56 @@ it('定时历史复用今日和明日格式并只填入表单', async () => {
   await user.click(history.getByRole('button', { name: '明日 23:59:59' }))
   expect((screen.getByRole('textbox', { name: '关机日期和时间' }) as HTMLInputElement).value).toMatch(/ 23:59:59$/)
   expect(api.start).not.toHaveBeenCalled()
+})
+
+it.each([['强制关机', '关机'], ['强制重启', '重启'], ['睡眠', '睡眠'], ['休眠', '休眠']])('选择%s后重新启动恢复为%s', async (selected, restored) => {
+  const user = userEvent.setup()
+  const first = render(<App />)
+  await user.click(await screen.findByRole('button', { name: '更多关机选项' }))
+  await user.click(await screen.findByRole('menuitem', { name: selected }))
+  expect(screen.getByRole('button', { name: `开始${selected}任务` })).toBeEnabled()
+  expect(api.start).not.toHaveBeenCalled()
+  first.unmount()
+  render(<App />)
+  await waitFor(() => expect(screen.getByRole('button', { name: `开始${restored}任务` })).toBeEnabled())
+})
+
+it('强制重启必须确认，并将重启动作传给调度器', async () => {
+  value.preferences.skipWarning = true
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: '更多关机选项' }))
+  await user.click(await screen.findByRole('menuitem', { name: '强制重启' }))
+  await user.click(screen.getByRole('button', { name: '开始强制重启任务' }))
+  const dialog = await screen.findByRole('dialog', { name: '强制重启提醒' })
+  expect(api.start).not.toHaveBeenCalled()
+  await user.click(within(dialog).getByRole('button', { name: '确认并开始' }))
+  expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0, action: 'restart' }, false, true, false)
+})
+
+it('已保存的休眠不可用时改用关机，并禁用休眠选项', async () => {
+  localStorage.setItem('powerAction', 'hibernate')
+  value.powerCapabilities = { sleep: true, hibernate: false }
+  const user = userEvent.setup()
+  render(<App />)
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始关机任务' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: '更多关机选项' }))
+  expect(await screen.findByRole('menuitem', { name: '休眠（设备不可用）' })).toHaveAttribute('aria-disabled', 'true')
+})
+
+it('电源菜单用分割线区分强制动作，并将选中图标同步到主按钮', async () => {
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: '更多关机选项' }))
+  const menu = await screen.findByRole('menu')
+  const [divider] = within(menu).getAllByRole('separator')
+  const restart = within(menu).getByRole('menuitem', { name: '重启' })
+  const forceRestart = within(menu).getByRole('menuitem', { name: '强制重启' })
+  expect(restart.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(divider.compareDocumentPosition(forceRestart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const menuIcon = forceRestart.querySelector('[data-icon]')
+  expect(menuIcon).toHaveAttribute('data-icon', 'redo')
+  await user.click(forceRestart)
+  const main = screen.getByRole('button', { name: '开始强制重启任务' })
+  expect(main.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'redo')
 })

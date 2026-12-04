@@ -99,6 +99,7 @@ pub struct Task {
     pub id: String,
     mode: &'static str,
     pub target_at: i64,
+    pub action: PowerAction,
     pub force: bool,
     pub sleep_recovery: SleepRecovery,
     pub skip_when_busy: bool,
@@ -135,15 +136,15 @@ impl Scheduler {
         matches!(self.snapshot.status, Status::Running | Status::Executing)
     }
 
-    pub fn is_forced(&self) -> bool {
-        self.snapshot.task.as_ref().is_some_and(|task| task.force)
+    pub fn power_action(&self) -> (PowerAction, bool) {
+        self.snapshot.task.as_ref().map(|task| (task.action, task.force)).unwrap_or_default()
     }
 
     pub fn start(
         &mut self,
         request: ScheduleRequest,
         now: i64,
-        force: bool,
+        (action, force): (PowerAction, bool),
         sleep_recovery: SleepRecovery,
         skip_when_busy: bool,
     ) -> Result<(), String> {
@@ -162,6 +163,7 @@ impl Scheduler {
                     ScheduleRequest::Datetime { .. } => "datetime",
                 },
                 target_at,
+                action,
                 force,
                 sleep_recovery,
                 skip_when_busy,
@@ -173,7 +175,8 @@ impl Scheduler {
 
     pub fn cancel(&mut self) -> Result<(), String> {
         if self.snapshot.status == Status::Executing {
-            return Err("已提交关机请求，无法再取消".into());
+            let (action, force) = self.power_action();
+            return Err(format!("已提交{}请求，无法再取消", action.label(force)));
         }
         self.snapshot = TaskSnapshot::default();
         Ok(())
@@ -242,7 +245,7 @@ impl Scheduler {
         let task = self.snapshot.task.as_mut().expect("due task");
         match task.sleep_recovery.mode {
             SleepRecoveryMode::Cancel => {
-                let shutdown = shutdown_label(task.force);
+                let shutdown = task.action.label(task.force);
                 self.snapshot = TaskSnapshot {
                     status: Status::Missed,
                     task: None,
@@ -270,13 +273,18 @@ impl Scheduler {
         if self.snapshot.status != Status::Executing || !self.should_skip_busy(is_busy) {
             return false;
         }
-        let shutdown = shutdown_label(self.is_forced());
+        let (action, force) = self.power_action();
+        let shutdown = action.label(force);
         self.snapshot = TaskSnapshot {
             status: Status::Skipped,
             task: None,
-            message: Some(format!("检测到全屏应用或演示模式，已跳过本次{shutdown}。")),
+            message: Some(format!("已跳过本次{shutdown}任务。")),
         };
         true
+    }
+
+    pub fn execution_complete(&mut self) {
+        self.snapshot = TaskSnapshot::default();
     }
 
     pub fn execution_error(&mut self, message: String) {
@@ -288,11 +296,30 @@ impl Scheduler {
     }
 }
 
-pub fn shutdown_label(force: bool) -> &'static str {
-    if force {
-        "强制关机"
-    } else {
-        "关机"
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerAction {
+    #[default]
+    Shutdown,
+    Restart,
+    Sleep,
+    Hibernate,
+}
+
+impl PowerAction {
+    pub fn label(self, force: bool) -> &'static str {
+        match (self, force) {
+            (Self::Shutdown, false) => "关机",
+            (Self::Shutdown, true) => "强制关机",
+            (Self::Restart, false) => "重启",
+            (Self::Restart, true) => "强制重启",
+            (Self::Sleep, _) => "睡眠",
+            (Self::Hibernate, _) => "休眠",
+        }
+    }
+
+    pub fn suspends(self) -> bool {
+        matches!(self, Self::Sleep | Self::Hibernate)
     }
 }
 

@@ -3,7 +3,7 @@ import { Alert, ConfigProvider, Modal, theme } from 'antd'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, Preferences, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
 import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
@@ -12,10 +12,12 @@ import Sidebar from './components/Sidebar'
 import TitleBar from './components/TitleBar'
 import { durationInSeconds, type Duration } from './utils/scheduleTime'
 
+import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from './utils/powerAction'
+
 const colorScheme = '(prefers-color-scheme: dark)'
 
-function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean) {
-  const shutdown = force ? '强制关机' : '关机'
+function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean, action?: PowerAction) {
+  const shutdown = powerLabel(action, force)
   switch (recovery?.mode) {
     case 'immediate':
       return `睡眠期间错过时，恢复后立即${shutdown}。`
@@ -40,6 +42,20 @@ export default function App() {
   }, [])
 
   const [mode, setMode] = useState<ScheduleRequest['mode']>('countdown')
+  const [storedChoice, setPowerChoice] = useState<PowerChoice>(() => {
+    const saved = localStorage.getItem('powerAction')
+    if (saved === 'restart' || saved === 'sleep' || saved === 'hibernate') return saved
+    return 'shutdown'
+  })
+  const powerChoice = supportsPowerAction(powerChoices[storedChoice].action, snapshot?.powerCapabilities)
+    ? storedChoice
+    : 'shutdown'
+
+  function selectPowerChoice(choice: PowerChoice) {
+    localStorage.setItem('powerAction', powerChoices[choice].action)
+    setPowerChoice(choice)
+  }
+
   const [settings, showSettings] = useState(false)
   const focusSleepRecovery = useRef(false)
   const sleepRecoveryHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -268,7 +284,8 @@ export default function App() {
     })
   }
 
-  function prepare(force: boolean) {
+  function prepare() {
+    const { action, force } = powerChoices[powerChoice]
     setError(null)
     if (mode === 'countdown' && (!Object.values(duration).every(v => Number.isSafeInteger(v) && v >= 0)
       || durationInSeconds(duration) <= 0)) {
@@ -280,6 +297,9 @@ export default function App() {
       return
     }
     const request: ScheduleRequest = mode === 'countdown' ? { mode, ...duration } : { mode, targetAt: date!.valueOf() }
+    if (action !== 'shutdown') {
+      request.action = action
+    }
     if (!force && snapshot?.preferences.skipWarning) {
       submit(request, true, false, skipWhenBusy)
     } else {
@@ -405,8 +425,12 @@ export default function App() {
                   taskActive={taskActive}
                   executing={executing}
                   targetAt={targetAt}
+                  choice={powerChoice}
+                  onChoiceChange={selectPowerChoice}
+                  capabilities={snapshot?.powerCapabilities}
+                  taskAction={activeTask?.task?.action}
                   force={activeTask?.task?.force ?? false}
-                  recoverySummary={describeSleepRecovery(activeTask?.task?.sleepRecovery, activeTask?.task?.force)}
+                  recoverySummary={describeSleepRecovery(activeTask?.task?.sleepRecovery, activeTask?.task?.force, activeTask?.task?.action)}
                   busy={busy}
                   ready={snapshot !== null}
                   onDurationChange={(key, value) => changeDuration({ ...duration, [key]: value })}
@@ -423,8 +447,10 @@ export default function App() {
         <AppDialogs
           warningOpen={pending !== null}
           skipWhenBusy={pending?.skipWhenBusy ?? false}
+          action={pending?.request.action}
+          activeAction={powerLabel(activeTask?.task?.action, activeTask?.task?.force)}
           force={pending?.force ?? false}
-          recoverySummary={describeSleepRecovery(snapshot?.preferences.sleepRecovery, pending?.force)}
+          recoverySummary={describeSleepRecovery(snapshot?.preferences.sleepRecovery, pending?.force, pending?.request.action)}
           skip={skip}
           exit={exit}
           closePrompt={closePrompt}
