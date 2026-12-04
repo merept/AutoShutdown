@@ -6,9 +6,9 @@
 
 选择一种安装包，运行后按向导完成安装。
 
-[![Setup x64](https://img.shields.io/badge/Setup-x64-2d7d9a.svg)](https://github.com/merept/AutoShutdown/releases/download/v1.1.2/AutoShutdown_1.1.2_x64_setup.exe)
-[![WebView2 x64](https://img.shields.io/badge/WebView2-x64-67b7d1.svg)](https://github.com/merept/AutoShutdown/releases/download/v1.1.2/AutoShutdown_1.1.2_x64_WebView2_setup.exe)
-[![Gitee x64](https://img.shields.io/badge/Gitee-x64-C71D23.svg)](https://gitee.com/merept/AutoShutdown/releases/download/v1.1.2/AutoShutdown_1.1.2_x64_setup.exe)
+[![Setup x64](https://img.shields.io/badge/Setup-x64-2d7d9a.svg)](https://github.com/merept/AutoShutdown/releases/download/v1.2.0/AutoShutdown_1.2.0_x64_setup.exe)
+[![WebView2 x64](https://img.shields.io/badge/WebView2-x64-67b7d1.svg)](https://github.com/merept/AutoShutdown/releases/download/v1.2.0/AutoShutdown_1.2.0_x64_WebView2_setup.exe)
+[![Gitee x64](https://img.shields.io/badge/Gitee-x64-C71D23.svg)](https://gitee.com/merept/AutoShutdown/releases/download/v1.2.0/AutoShutdown_1.2.0_x64_setup.exe)
 
 - **普通安装包** `*_setup.exe`。系统缺少 Microsoft Edge WebView2 时，安装程序会联网下载并安装它。
 - **内置 WebView2 的安装包** `*_WebView2_setup.exe`。内置 WebView2 安装程序，适合无法联网的电脑。

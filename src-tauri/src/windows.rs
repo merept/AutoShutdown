@@ -1,5 +1,5 @@
 use std::{io, sync::OnceLock};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
@@ -19,35 +19,49 @@ use crate::{now, publish, reminders, scheduler::{PowerAction, ResumeOutcome}, De
 static APP: OnceLock<AppHandle> = OnceLock::new();
 const TIMER_ID: usize = 0x4155;
 
-pub fn show_startup_error(message: &str) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+fn native_dialog(message: &str, kind: u32) -> i32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
 
     let title: Vec<_> = "AutoShutdown\0".encode_utf16().collect();
     let message: Vec<_> = message.encode_utf16().chain([0]).collect();
-    unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            message.as_ptr(),
-            title.as_ptr(),
-            MB_ICONERROR,
-        )
-    };
+    unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), kind) }
 }
 
-pub fn attach(app: &AppHandle, window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
-    let hwnd = window.hwnd()?.0 as HWND;
-    let _ = APP.set(app.clone());
-    // WM_TIMER has lower priority than window power messages, so resume is processed first.
-    let subclass = unsafe {
-        SetWindowSubclass(hwnd, Some(window_proc), TIMER_ID, 0)
+pub fn show_startup_error(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR;
+    native_dialog(message, MB_ICONERROR);
+}
+
+pub fn show_native_feedback(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
+    native_dialog(message, MB_ICONINFORMATION);
+}
+
+pub fn confirm_native(message: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
+    native_dialog(message, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+}
+
+pub fn attach(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::{core::w, Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow}};
+
+    let name = format!("AutoShutdown Scheduler {}", std::process::id());
+    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let hwnd = unsafe {
+        CreateWindowExW(0, w!("Static"), name.as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null())
     };
-    eprintln!("dbg subclass={subclass} err={}", io::Error::last_os_error());
-    let timer = unsafe {
-        SetTimer(hwnd, TIMER_ID, 250, None)
-    };
-    eprintln!("dbg timer={timer} err={}", io::Error::last_os_error());
-    if subclass == 0 || timer == 0 {
+    if hwnd.is_null() {
         return Err(io::Error::last_os_error().into());
+    }
+    let _ = APP.set(app.clone());
+    // Keep the top-level window hidden while allowing it to receive power broadcasts.
+    if unsafe { SetWindowSubclass(hwnd, Some(window_proc), TIMER_ID, 0) } == 0
+        || unsafe { SetTimer(hwnd, TIMER_ID, 250, None) } == 0
+    {
+        let error = io::Error::last_os_error();
+        unsafe { DestroyWindow(hwnd) };
+        return Err(error.into());
     }
     Ok(())
 }
@@ -138,7 +152,11 @@ fn dispatch_power_action(app: &AppHandle) {
     };
     if skipped {
         reminders::log(app, "task_skipped reason=fullscreen_or_presentation");
-        publish(app);
+        if let Some(message) = publish(app).task.message {
+            if app.get_webview_window("main").is_none() {
+                reminders::notify(app, &message);
+            }
+        }
         return;
     }
 
@@ -156,8 +174,11 @@ fn dispatch_power_action(app: &AppHandle) {
                     .lock()
                     .unwrap()
                     .scheduler
-                    .execution_error(message);
+                    .execution_error(message.clone());
                 publish(&handle);
+                if handle.get_webview_window("main").is_none() {
+                    reminders::notify(&handle, &message);
+                }
             });
         } else {
             reminders::log(&app, "task_execution_accepted");

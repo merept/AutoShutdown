@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod frontend;
-mod scheduler;
+use auto_shutdown::{cli, scheduler};
 mod reminders;
 mod updates;
 mod windows;
@@ -141,6 +141,9 @@ struct Desktop {
     preferences_path: PathBuf,
     tray_status: MenuItem<tauri::Wry>,
     tray_cancel: MenuItem<tauri::Wry>,
+    tray_delay_five: MenuItem<tauri::Wry>,
+    tray_delay_ten: MenuItem<tauri::Wry>,
+    tray_feedback: MenuItem<tauri::Wry>,
     active_tray_icon: Image<'static>,
 }
 
@@ -189,15 +192,60 @@ fn now() -> i64 {
         .unwrap_or_else(|error| -(error.duration().as_millis() as i64))
 }
 
-fn main_window(app: &AppHandle) -> WebviewWindow {
-    app.get_webview_window("main").expect("main window")
+fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    if let Some(window) = app.get_webview_window("main") {
+        return Ok(window);
+    }
+    let handle = app;
+    let dev_url = app.config().build.dev_url.clone();
+    let mut window_builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    if let Some(directory) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
+        window_builder = window_builder.data_directory(PathBuf::from(directory));
+    }
+    let window = window_builder
+        .on_navigation(move |url| {
+            if tauri::is_dev()
+                && dev_url
+                    .as_ref()
+                    .is_some_and(|dev| dev.origin() == url.origin())
+            {
+                return true;
+            }
+            url.scheme() == "http"
+                && url.host_str() == Some("tauri.localhost")
+                && url.port().is_none()
+        })
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
+    eprintln!("dbg window built");
+    window.on_window_event({
+        let handle = handle.clone();
+        move |event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = handle.emit_to("main", "app:window-close-requested", ());
+            }
+            WindowEvent::Resized(_) => {
+                publish(&handle);
+            }
+            _ => {
+            }
+        }
+    });
+
+    reminders::log(app, "main_webview_created");
+    Ok(window)
 }
 
 fn show_window(app: &AppHandle) {
-    let window = main_window(app);
-    let _ = window.show();
-    let _ = window.unminimize();
-    let _ = window.set_focus();
+    match create_main_window(app) {
+        Ok(window) => {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        Err(error) => windows::show_startup_error(&format!("无法打开 AutoShutdown 主界面：{error}")),
+    }
 }
 
 #[tauri::command]
@@ -212,7 +260,7 @@ fn snapshot(app: AppHandle) -> AppSnapshot {
         preferences,
         power_capabilities: windows::power_capabilities(),
         window: WindowState {
-            maximized: main_window(&app).is_maximized().unwrap_or(false),
+            maximized: app.get_webview_window("main").is_some_and(|window| window.is_maximized().unwrap_or(false)),
         },
     }
 }
@@ -229,6 +277,12 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         None => "当前没有关机任务".into(),
     };
     let _ = desktop.tray_status.set_text(&text);
+    if let Some(message) = &value.task.message {
+        let _ = desktop.tray_feedback.set_text(message);
+    }
+    for item in [&desktop.tray_delay_five, &desktop.tray_delay_ten] {
+        let _ = item.set_enabled(value.task.status == Status::Running);
+    }
     let label = value.task.task.as_ref().map_or("关机", |task| task.action.label(task.force));
     let _ = desktop.tray_cancel.set_text(format!("取消{label}任务"));
     let _ = desktop
@@ -281,22 +335,35 @@ fn start(
     skip_when_busy: Option<bool>,
     action: Option<PowerAction>,
 ) -> Result<TaskSnapshot, String> {
-    let action = action.unwrap_or_default();
-    let force = force.unwrap_or(false) && !action.suspends();
+    start_task(&app, request, (action.unwrap_or_default(), force.unwrap_or(false)), skip_warning, skip_when_busy.unwrap_or_default())
+        .map_err(|(_, message)| message)
+}
+
+fn start_task(
+    app: &AppHandle,
+    request: ScheduleRequest,
+    (action, force): (PowerAction, bool),
+    skip_warning: bool,
+    skip_when_busy: bool,
+) -> Result<TaskSnapshot, (&'static str, String)> {
+    let force = force && !action.suspends();
     if !windows::power_capabilities().supports(action) {
-        return Err(format!("当前设备无法{}。", action.label(force)));
+        return Err(("ACTION_UNAVAILABLE", format!("当前设备无法{}。", action.label(force))));
     }
     let desktop = app.state::<Desktop>();
     {
         let mut state = desktop.state.lock().unwrap();
         if state.quitting {
-            return Err("软件正在退出，任务未启动".into());
+            return Err(("APP_UNAVAILABLE", "软件正在退出，任务未启动。".into()));
         }
         if state.scheduler.is_active() {
-            return Err("已有任务，请先取消".into());
+            let message = state.scheduler.snapshot().task.map_or_else(|| "已有任务，请先取消。".into(), |task| {
+                format!("已有{}任务，计划执行时间为 {}。", task.action.label(task.force), cli::format_time(task.target_at))
+            });
+            return Err(("TASK_ACTIVE", message));
         }
         let started_at = now();
-        let target_at = request.target(started_at)?;
+        let target_at = request.target(started_at).map_err(|error| ("INVALID_ARGUMENT", error))?;
         let mut preferences = state.preferences;
         preferences.skip_warning |= skip_warning && !force;
         if matches!(request, ScheduleRequest::Countdown { .. }) {
@@ -315,32 +382,130 @@ fn start(
             || preferences.countdown_history != state.preferences.countdown_history
             || preferences.datetime_history != state.preferences.datetime_history
         {
-            preferences.save(&desktop.preferences_path)?;
+            preferences.save(&desktop.preferences_path).map_err(|error| ("PREFERENCES_ERROR", error))?;
             state.preferences = preferences;
         }
         let sleep_recovery = state.preferences.sleep_recovery;
         state.scheduler.start(
-            request, started_at, (action, force), sleep_recovery, skip_when_busy.unwrap_or_default(),
-        )?;
-        reminders::log(&app, &format!("task_started mode={} target_at={target_at} action={action:?} force={force}",
+            request, started_at, (action, force), sleep_recovery, skip_when_busy,
+        ).map_err(|error| ("INVALID_ARGUMENT", error))?;
+        reminders::log(app, &format!("task_started mode={} target_at={target_at} action={action:?} force={force}",
             if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
         ));
         state.exit_pending = false;
     }
-    Ok(publish(&app).task)
+    Ok(publish(app).task)
 }
 
 #[tauri::command]
 fn cancel(app: AppHandle) -> Result<TaskSnapshot, String> {
-    let desktop = app.state::<Desktop>();
-    {
-        let mut state = desktop.state.lock().unwrap();
-        state.scheduler.cancel()?;
-        state.exit_pending = false;
-    }
-    reminders::hide(&app);
-    reminders::log(&app, "task_cancelled");
+    cancel_task(&app, None, false).map_err(|(_, message)| message)?;
     Ok(publish(&app).task)
+}
+
+fn cancel_task(app: &AppHandle, id: Option<&str>, require_task: bool) -> Result<Option<scheduler::Task>, (&'static str, String)> {
+    let previous = {
+        let desktop = app.state::<Desktop>();
+        let mut state = desktop.state.lock().unwrap();
+        let previous = state.scheduler.snapshot().task;
+        if (require_task && previous.is_none()) || id.is_some_and(|id| previous.as_ref().is_none_or(|task| task.id != id)) {
+            return Err(("TASK_NOT_FOUND", "没有匹配的待取消任务。".into()));
+        }
+        state.scheduler.cancel().map_err(|error| ("TASK_EXECUTING", error))?;
+        state.exit_pending = false;
+        previous
+    };
+    reminders::hide(app);
+    reminders::log(app, "task_cancelled");
+    Ok(previous)
+}
+
+fn run_cli(app: &AppHandle, request: cli::Request) -> cli::Reply {
+    use cli::{Operation, Reply};
+    use serde_json::json;
+
+    let reply = match request.operation {
+        Operation::Status => {
+            let value = snapshot(app.clone()).task;
+            let message = value.task.as_ref().map_or_else(
+                || value.message.clone().unwrap_or_else(|| "当前没有待执行任务。".into()),
+                |task| format!("{}任务，计划执行时间 {}，任务 ID {}。", task.action.label(task.force), cli::format_time(task.target_at), task.id),
+            );
+            return Reply::success("STATUS", message, json!(value));
+        }
+        Operation::Schedule { request, action, force, skip_when_busy } => {
+            match start_task(app, request, (action, force), false, skip_when_busy) {
+                Ok(snapshot) => {
+                    let task = snapshot.task.expect("scheduled task");
+                    let message = format!("已安排{}，计划执行时间 {}。", task.action.label(task.force), cli::format_time(task.target_at));
+                    Reply::success("TASK_SCHEDULED", message, json!({"task": task}))
+                }
+                Err((code, message)) => Reply::error(code, message),
+            }
+        }
+        Operation::Cancel { id } => {
+            match cancel_task(app, id.as_deref(), true) {
+                Ok(Some(task)) => {
+                    publish(app);
+                    Reply::success("TASK_CANCELLED", format!("已取消{}任务。", task.action.label(task.force)), json!({"id": task.id}))
+                }
+                Ok(None) => unreachable!("cancellation requires a task"),
+                Err((code, message)) => Reply::error(code, message),
+            }
+        }
+    };
+    let _ = app.state::<Desktop>().tray_feedback.set_text(&reply.message);
+    reminders::log(app, &format!("cli_result code={}", reply.code));
+    if reply.ok && request.notify {
+        reminders::notify(app, &reply.message);
+    }
+    reply
+}
+
+fn tray_delay(app: &AppHandle, minutes: i64) {
+    let value = snapshot(app.clone()).task;
+    if let Some(task) = value.task {
+        match reminders::reminder_action(app.clone(), task.id, task.target_at, Some(minutes)) {
+            Ok(()) => {
+                if let Some(delayed) = snapshot(app.clone()).task.task {
+                    reminders::notify(app, &format!("已延后{minutes}分钟，计划执行时间 {}。", cli::format_time(delayed.target_at)));
+                }
+            }
+            Err(error) => reminders::notify(app, &error),
+        }
+    }
+}
+
+fn run_shortcut(mut args: Vec<String>) -> u8 {
+    let mut dialog = false;
+    if let Some(index) = args.iter().position(|arg| arg == "--feedback") {
+        if args.get(index + 1).is_none_or(|arg| arg != "dialog") {
+            let error = cli::Reply::error("INVALID_ARGUMENT", "--feedback 仅支持 dialog。");
+            windows::show_startup_error(&error.message);
+            return error.exit_code();
+        }
+        args.drain(index..=index + 1);
+        dialog = true;
+    }
+    let reply = match cli::parse(&args) {
+        Ok(cli::Invocation::Run { operation, .. }) => {
+            let status = matches!(&operation, cli::Operation::Status);
+            dialog |= status;
+            cli::execute(operation, !dialog)
+        }
+        Ok(cli::Invocation::Help) => cli::Reply::error("INVALID_ARGUMENT", cli::HELP),
+        Ok(cli::Invocation::Version) => {
+            dialog = true;
+            cli::Reply::success("VERSION", env!("CARGO_PKG_VERSION"), serde_json::Value::Null)
+        }
+        Err(error) => cli::Reply::error("INVALID_ARGUMENT", error),
+    };
+    if !reply.ok {
+        windows::show_startup_error(&reply.message);
+    } else if dialog {
+        windows::show_native_feedback(&reply.message);
+    }
+    reply.exit_code()
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -533,7 +698,7 @@ fn hide_window(app: &AppHandle) -> Result<(), String> {
     if app.tray_by_id("main").is_none() {
         return Err("系统托盘不可用，窗口将保持打开。".into());
     }
-    main_window(app).hide().map_err(|error| error.to_string())?;
+    app.get_webview_window("main").ok_or("主窗口未打开")?.hide().map_err(|error| error.to_string())?;
     let desktop = app.state::<Desktop>();
     let mut state = desktop.state.lock().unwrap();
     if !state.preferences.tray_hint_seen {
@@ -553,7 +718,7 @@ fn hide_window(app: &AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn window_action(app: AppHandle, action: WindowAction) -> Result<WindowState, String> {
-    let window = main_window(&app);
+    let window = app.get_webview_window("main").ok_or("主窗口未打开")?;
     match action {
         WindowAction::Minimize => window.minimize().map_err(|error| error.to_string())?,
         WindowAction::ToggleMaximize => {
@@ -621,6 +786,14 @@ fn request_exit(app: &AppHandle) {
         active
     };
     if confirm {
+        if app.get_webview_window("main").is_none() {
+            if windows::confirm_native("退出将取消当前任务，确定退出软件吗？") {
+                if let Err(error) = confirm_exit(app.clone()) {
+                    windows::show_startup_error(&error);
+                }
+            }
+            return;
+        }
         show_window(app);
         let _ = app.emit_to("main", "app:exit-requested", ());
     } else {
@@ -644,12 +817,18 @@ fn confirm_exit(app: AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|arg| arg == "--shortcut") {
+        args.remove(0);
+        std::process::exit(i32::from(run_shortcut(args)));
+    }
+    let silent = args.iter().any(|arg| arg == "--tray");
     let frontend = match frontend::FrontendAssets::load() {
         Ok(frontend) => frontend,
         Err(error) => {
-            windows::show_startup_error(&format!(
-                "无法读取应用界面，请重新安装 AutoShutdown。\n{error}"
-            ));
+            if !silent {
+                windows::show_startup_error(&format!("无法读取应用界面，请重新安装 AutoShutdown。\n{error}"));
+            }
             return;
         }
     };
@@ -662,29 +841,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle();
-            let dev_url = app.config().build.dev_url.clone();
-            let mut window_builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
-            if let Some(directory) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
-                window_builder = window_builder.data_directory(PathBuf::from(directory));
-            }
-            let window = window_builder
-                .on_navigation(move |url| {
-                    if tauri::is_dev()
-                        && dev_url
-                            .as_ref()
-                            .is_some_and(|dev| dev.origin() == url.origin())
-                    {
-                        return true;
-                    }
-                    url.scheme() == "http"
-                        && url.host_str() == Some("tauri.localhost")
-                        && url.port().is_none()
-                })
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .build()?;
-            eprintln!("dbg window built");
             let prefs_dir = app.path().app_data_dir()?;
             eprintln!("dbg app_data_dir={}", prefs_dir.display());
             let app_preferences_path = prefs_dir.join("preferences.json");
@@ -716,15 +874,21 @@ fn main() {
                 MenuItem::with_id(app, "status", "当前没有关机任务", false, None::<&str>)?;
             let tray_cancel =
                 MenuItem::with_id(app, "cancel", "取消关机任务", false, None::<&str>)?;
+            let tray_delay_five = MenuItem::with_id(app, "delay-five", "延后 5 分钟", false, None::<&str>)?;
+            let tray_delay_ten = MenuItem::with_id(app, "delay-ten", "延后 10 分钟", false, None::<&str>)?;
+            let tray_feedback = MenuItem::with_id(app, "feedback", "暂无 CLI 操作", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出软件", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[
                     &tray_status,
+                    &tray_feedback,
                     &PredefinedMenuItem::separator(app)?,
                     &open,
                     &tray_cancel,
+                    &tray_delay_five,
+                    &tray_delay_ten,
                     &PredefinedMenuItem::separator(app)?,
                     &exit,
                 ],
@@ -737,6 +901,9 @@ fn main() {
                 preferences_path,
                 tray_status,
                 tray_cancel,
+                tray_delay_five,
+                tray_delay_ten,
+                tray_feedback,
                 active_tray_icon: with_tray_badge(app.default_window_icon().expect("app icon")),
             });
             let tray = TrayIconBuilder::with_id("main")
@@ -746,8 +913,16 @@ fn main() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_window(app),
                     "cancel" => {
-                        let _ = cancel(app.clone());
+                        let result = run_cli(app, cli::Request {
+                            operation: cli::Operation::Cancel { id: None },
+                            notify: true,
+                        });
+                        if !result.ok {
+                            reminders::notify(app, &result.message);
+                        }
                     }
+                    "delay-five" => tray_delay(app, 5),
+                    "delay-ten" => tray_delay(app, 10),
                     "exit" => request_exit(app),
                     _ => {
                     }
@@ -767,26 +942,28 @@ fn main() {
             if let Err(error) = tray {
                 eprintln!("托盘创建失败：{error}");
             }
-            windows::attach(handle, &window)?;
+            windows::attach(handle)?;
+            let endpoint = cli::endpoint(&std::env::current_exe()?)?;
+            let cli_handle = handle.clone();
+            cli::serve(endpoint, move |request, deadline| {
+                let (reply, result) = tokio::sync::oneshot::channel();
+                let app = cli_handle.clone();
+                let _ = cli_handle.run_on_main_thread(move || {
+                    if std::time::Instant::now() < deadline && !reply.is_closed() {
+                        let _ = reply.send(run_cli(&app, request));
+                    }
+                });
+                result
+            })?;
 
-            window.on_window_event({
-                let handle = handle.clone();
-                move |event| match event {
-                    WindowEvent::CloseRequested { api, .. } => {
-                        api.prevent_close();
-                        let _ = handle.emit_to("main", "app:window-close-requested", ());
-                    }
-                    WindowEvent::Resized(_) => {
-                        publish(&handle);
-                    }
-                    _ => {
-                    }
-                }
-            });
-
-            reminders::log(handle, "app_started");
+            reminders::log(handle, &format!("app_started pid={}", std::process::id()));
             publish(handle);
-            window.show()?;
+            if !silent || handle.tray_by_id("main").is_none() {
+                if silent {
+                    return Err("无法创建静默启动所需的系统托盘".into());
+                }
+                create_main_window(handle)?.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(
     tag = "mode",
     rename_all = "lowercase",
@@ -157,7 +157,7 @@ impl Scheduler {
         self.snapshot = TaskSnapshot {
             status: Status::Running,
             task: Some(Task {
-                id: self.sequence.to_string(),
+                id: format!("{}-{now}-{}", std::process::id(), self.sequence),
                 mode: match request {
                     ScheduleRequest::Countdown { .. } => "countdown",
                     ScheduleRequest::Datetime { .. } => "datetime",

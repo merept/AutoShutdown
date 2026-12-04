@@ -72,7 +72,7 @@ export default function AppDialogs({
               ? `到达设定时间后，应用会请求 Windows 进入${label}状态。`
               : `到达设定时间后，应用会请求 Windows ${label}。未保存的应用可能阻止${label}，请提前保存。`}
         </p>
-        <p className="mb-3">
+        <p>
           {recoverySummary}
           <Button
             type="link"

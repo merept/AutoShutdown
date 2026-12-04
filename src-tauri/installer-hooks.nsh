@@ -3,6 +3,29 @@
 !define MUI_CUSTOMFUNCTION_GUIEND LocalizeDesktopShortcutAfterFinish
 Var AutoShutdownInstallCompleted
 
+!macro UpdateCliPath operation
+  Push $R8
+  Push $R9
+  StrCpy $R8 "user"
+  !if "${INSTALLMODE}" == "both"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      StrCpy $R8 "machine"
+    ${EndIf}
+  !else if "${INSTALLMODE}" == "perMachine"
+    StrCpy $R8 "machine"
+  !endif
+  nsExec::ExecToStack /TIMEOUT=30000 '"$INSTDIR\autoshutdown-cli.exe" --installer-path ${operation} $R8'
+  Pop $R9
+  Pop $R8
+  ${If} $R9 != "0"
+    DetailPrint "$R8"
+    MessageBox MB_OK|MB_ICONSTOP "无法更新 AutoShutdown CLI 的 PATH 注册，请检查权限后重试。" /SD IDOK
+    Abort
+  ${EndIf}
+  Pop $R9
+  Pop $R8
+!macroend
+
 !macro LocalizeShortcut directory
   !insertmacro IsShortcutTarget "${directory}\${AUTOSHUTDOWN_NAME}.lnk" "$INSTDIR\${AUTOSHUTDOWN_NAME}.exe"
   Pop $0
@@ -20,6 +43,7 @@ Var AutoShutdownInstallCompleted
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro UpdateCliPath add
   StrCpy $AutoShutdownInstallCompleted 1
   !insertmacro LocalizeShortcut "$SMPROGRAMS"
   !insertmacro LocalizeShortcut "$DESKTOP"
@@ -31,6 +55,13 @@ Function LocalizeDesktopShortcutAfterFinish
     !insertmacro LocalizeShortcut "$DESKTOP"
   ${EndIf}
 FunctionEnd
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\autoshutdown-cli.exe"
+    !insertmacro UpdateCliPath remove
+  ${EndIf}
+!macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1

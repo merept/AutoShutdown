@@ -15,6 +15,7 @@ import { durationInSeconds, type Duration } from './utils/scheduleTime'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from './utils/powerAction'
 
 const colorScheme = '(prefers-color-scheme: dark)'
+type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup'
 
 function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean, action?: PowerAction) {
   const shutdown = powerLabel(action, force)
@@ -72,6 +73,9 @@ export default function App() {
   const [closeBehaviorDraft, setCloseBehaviorDraft] = useState<CloseBehavior | null>(null)
   const closePreferenceWrite = useRef(Promise.resolve())
   const closePreferenceRevision = useRef(0)
+  const [preferenceDraft, setPreferenceDraft] = useState<Partial<Pick<Preferences, StablePreference>>>({})
+  const preferenceWrite = useRef(Promise.resolve())
+  const preferenceRevision = useRef({ sleepRecovery: 0, checkForUpdatesOnStartup: 0 })
   const [closing, setClosing] = useState(false)
   const closeInFlight = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -236,6 +240,36 @@ export default function App() {
   const setTask = (task: TaskSnapshot) => setSnapshot(value => value ? { ...value, task } : value)
   const setPreferences = (preferences: Preferences) => setSnapshot(value => value ? { ...value, preferences } : value)
 
+  function saveStablePreference<K extends StablePreference>(
+    key: K,
+    value: Preferences[K],
+    save: () => Promise<Result<Preferences>>
+  ) {
+    const revision = ++preferenceRevision.current[key]
+    setPreferenceDraft(current => ({ ...current, [key]: value }))
+    setError(null)
+    preferenceWrite.current = preferenceWrite.current.then(async () => {
+      try {
+        const result = await save()
+        if (result.ok) {
+          setSnapshot(current => current
+            ? { ...current, preferences: { ...current.preferences, [key]: result.value[key] } }
+            : current)
+        } else if (revision === preferenceRevision.current[key]) {
+          setError(result.error)
+        }
+      } catch {
+        if (revision === preferenceRevision.current[key]) {
+          setError('保存设置失败，请重试')
+        }
+      } finally {
+        if (revision === preferenceRevision.current[key]) {
+          setPreferenceDraft(current => ({ ...current, [key]: undefined }))
+        }
+      }
+    })
+  }
+
   function changeCloseBehavior(behavior: CloseBehavior) {
     const revision = ++closePreferenceRevision.current
     setCloseBehaviorDraft(behavior)
@@ -386,7 +420,11 @@ export default function App() {
               )}
               {settings ? (
                 <SettingsPanel
-                  preferences={snapshot?.preferences}
+                  preferences={snapshot ? {
+                    ...snapshot.preferences,
+                    sleepRecovery: preferenceDraft.sleepRecovery ?? snapshot.preferences.sleepRecovery,
+                    checkForUpdatesOnStartup: preferenceDraft.checkForUpdatesOnStartup ?? snapshot.preferences.checkForUpdatesOnStartup
+                  } : undefined}
                   busy={busy}
                   closeBehaviorDraft={closeBehaviorDraft}
                   sleepRecoveryHeadingRef={sleepRecoveryHeadingRef}
@@ -396,14 +434,14 @@ export default function App() {
                   onRestoreWarning={() => void perform(() => window.shutdownApp.restoreWarning(), setPreferences)}
                   onCloseBehaviorChange={changeCloseBehavior}
                   onThemeChange={value => void perform(() => window.shutdownApp.setAppTheme(value), setPreferences)}
-                  onSleepRecoveryChange={recovery => void perform(() => window.shutdownApp.setSleepRecovery(recovery), setPreferences)}
+                  onSleepRecoveryChange={recovery => saveStablePreference('sleepRecovery', recovery, () => window.shutdownApp.setSleepRecovery(recovery))}
                   updateControls={updates && {
                     checking: checkingUpdate,
                     status: updateStatus,
                     progress: updateProgress,
                     installError,
                     onCheck: () => void checkForUpdate(true),
-                    onStartupChange: enabled => void perform(() => updates.setCheckOnStartup(enabled), setPreferences)
+                    onStartupChange: enabled => saveStablePreference('checkForUpdatesOnStartup', enabled, () => updates.setCheckOnStartup(enabled))
                   }}
                 />
               ) : (

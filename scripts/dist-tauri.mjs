@@ -30,6 +30,7 @@ if (process.argv.includes('--preview')) {
   const frontend = resolve(preview, 'resources/frontend')
   mkdirSync(preview, { recursive: true })
   copyFileSync(resolve(buildDir, 'AutoShutdown-preview.exe'), resolve(preview, 'AutoShutdown-preview.exe'))
+  copyFileSync(resolve(buildDir, 'autoshutdown-cli.exe'), resolve(preview, 'autoshutdown-cli.exe'))
   rmSync(frontend, { recursive: true, force: true })
   mkdirSync(frontend, { recursive: true })
   cpSync('out/tauri-renderer', frontend, { recursive: true })

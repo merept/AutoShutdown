@@ -77,7 +77,12 @@ try {
   const handle = Number(powershell(`(Get-Process -Id ${application.pid}).MainWindowHandle`))
   assert.ok(handle)
   const isVisible = () => powershell(`Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);'; [Smoke.User32]::IsWindowVisible([IntPtr]${handle})`) === 'True'
-  const sendWindowMessage = (message, reason = 0) => powershell(`Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, UIntPtr reason, IntPtr data);'; [Smoke.User32]::SendMessageW([IntPtr]${handle}, ${message}, [UIntPtr]::new([uint32]${reason}), [IntPtr]::Zero)`)
+  const sendWindowMessage = (message, reason = 0) => {
+    const target = message === 0x218
+      ? '[Smoke.User32]::FindWindowW("Static", "AutoShutdown Scheduler ' + application.pid + '")'
+      : '[IntPtr]' + handle
+    return powershell(`Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, UIntPtr reason, IntPtr data); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string name);'; $target = ${target}; if ($target -eq [IntPtr]::Zero) { throw "window not found" }; [Smoke.User32]::SendMessageW($target, ${message}, [UIntPtr]::new([uint32]${reason}), [IntPtr]::Zero)`)
+  }
   assert.equal((await snapshot()).value.task.status, 'idle')
   assert.deepEqual((await snapshot()).value.preferences.sleepRecovery, { mode: 'cancel', delayMinutes: 5 })
   const restore = await page.evaluate(() => window.shutdownApp.restoreWarning())

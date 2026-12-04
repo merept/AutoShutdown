@@ -1,6 +1,6 @@
 {
   "name": "auto-shutdown",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Windows 自动关机工具",
   "author": "MerePT",
   "private": true,
@@ -12,6 +12,7 @@
     "dist:tauri": "node scripts/dist-tauri.mjs",
     "preview:tauri": "node scripts/dist-tauri.mjs --preview",
     "test:tauri": "node tests/tauri-smoke.mjs",
+    "test:cli": "node tests/cli-smoke.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

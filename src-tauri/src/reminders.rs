@@ -112,6 +112,10 @@ pub fn present(app: &AppHandle, reminder: Reminder, (action, force): (PowerActio
         Reminder::FiveMinutes => notify(app, &format!("距离计划{shutdown}不到 5 分钟，请保存工作。")),
         Reminder::OneMinute => notify(app, &format!("距离计划{shutdown}不到 1 分钟，请保存工作。")),
         Reminder::Final => {
+            if app.get_webview_window("main").is_none() {
+                notify(app, &format!("电脑即将{shutdown}。可从托盘取消任务或延后。"));
+                return;
+            }
             if let Err(error) = show(app, &format!("即将{shutdown}")) {
                 log(app, &format!("reminder_window_failed error={error}"));
                 notify(app, &format!("电脑即将{shutdown}。可从托盘取消{shutdown}任务。"));
