@@ -237,7 +237,10 @@ try {
   await button('取消关机任务').click()
   await expect(button('开始关机任务')).toBeEnabled()
   const persisted = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
-  assert.deepEqual(persisted.countdownHistory.slice(0, 2), [29, 1800])
+  assert.deepEqual(persisted.countdownHistory.slice(0, 2), [
+    { seconds: 29, action: 'shutdown', force: false, skipWhenBusy: false },
+    { seconds: 1800, action: 'shutdown', force: false, skipWhenBusy: true }
+  ])
   assert.deepEqual(persisted.countdownPresets, [1800, 3600, 7200, 480, 0])
   await button('删除历史 00:00:29').focus()
   await button('删除历史 00:00:29').press('Enter')

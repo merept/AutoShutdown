@@ -1,7 +1,12 @@
-import { Alert, Button, Checkbox, Input, Progress, Radio, Select } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select } from 'antd'
 import { useState, type Ref } from 'react'
 import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
+import releaseNotes from '../../../../RELEASE.txt?raw'
+
+const releaseItems = releaseNotes.split(/\r?\n/)
+  .map(line => line.trim().replace(/^•\s*/, ''))
+  .filter(Boolean)
 
 const themeOptions: { label: string; value: AppTheme }[] = [
   { value: 'system', label: '跟随系统' },
@@ -46,6 +51,7 @@ export default function SettingsPanel({
   onSleepRecoveryChange,
   updateControls, onOpenLogs
 }: SettingsPanelProps) {
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const progress = updateControls?.progress
   const percent = progress?.stage === 'installing' ? 100 : progress?.percent ?? undefined
   return (
@@ -127,18 +133,19 @@ export default function SettingsPanel({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="settings-version">版本 {(import.meta.env.DEV && import.meta.env.VITE_MOCK_UPDATE_VERSION) || version}</span>
           {updateControls && (
-            <>
-              <Button size="small" loading={updateControls.checking} disabled={!!progress} onClick={updateControls.onCheck}>
-                检查更新
-              </Button>
-              <Checkbox
-                checked={preferences?.checkForUpdatesOnStartup ?? false}
-                disabled={!preferences || busy}
-                onChange={event => updateControls.onStartupChange(event.target.checked)}
-              >
-                每次启动时检查更新
-              </Checkbox>
-            </>
+            <Button size="small" loading={updateControls.checking} disabled={!!progress} onClick={updateControls.onCheck}>
+              检查更新
+            </Button>
+          )}
+          <Button size="small" onClick={() => setReleaseNotesOpen(true)}>查看更新日志</Button>
+          {updateControls && (
+            <Checkbox
+              checked={preferences?.checkForUpdatesOnStartup ?? false}
+              disabled={!preferences || busy}
+              onChange={event => updateControls.onStartupChange(event.target.checked)}
+            >
+              每次启动时检查更新
+            </Checkbox>
           )}
         </div>
         {progress && (
@@ -158,6 +165,18 @@ export default function SettingsPanel({
         {updateControls?.status && <p role="status">{updateControls.status}</p>}
         <p>© {new Date().getFullYear()} {author}</p>
       </div>
+      <Modal
+        title={`版本 ${version} 更新日志`}
+        open={releaseNotesOpen}
+        onCancel={() => setReleaseNotesOpen(false)}
+        footer={<Button type="primary" onClick={() => setReleaseNotesOpen(false)}>关闭</Button>}
+      >
+        {releaseItems.length > 0 ? (
+          <ul tabIndex={0} className="max-h-56 list-disc space-y-2 overflow-y-auto wrap-anywhere pl-5">
+            {releaseItems.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        ) : <p>此版本暂无更新日志。</p>}
+      </Modal>
     </section>
   )
 }

@@ -1,5 +1,5 @@
 import { BlockOutlined, BorderOutlined, ClockCircleFilled, CloseOutlined, MinusOutlined } from '@ant-design/icons'
-import { Tooltip } from 'antd'
+import HoverPopover from './HoverPopover'
 import type { WindowState } from '../../../shared/contracts'
 
 type TitleBarProps = {
@@ -32,23 +32,23 @@ export default function TitleBar({ state, onError, onClose, title = '自动关�
       <div className="flex h-full items-center">
         {state && (
           <>
-            <Tooltip title="最小化">
+            <HoverPopover content="最小化" placement="bottom">
               <button className="window-button" aria-label="最小化" onClick={() => void action('minimize')}>
                 <MinusOutlined />
               </button>
-            </Tooltip>
-            <Tooltip title={maximizeLabel}>
+            </HoverPopover>
+            <HoverPopover content={maximizeLabel} placement="bottom">
               <button className="window-button" aria-label={maximizeLabel} onClick={() => void action('toggleMaximize')}>
                 {state.maximized ? <BlockOutlined /> : <BorderOutlined />}
               </button>
-            </Tooltip>
+            </HoverPopover>
           </>
         )}
-        <Tooltip title="关闭窗口">
+        <HoverPopover content="关闭窗口" placement="bottomRight" align={{ targetOffset: [10, 0] }}>
           <button className="window-button window-close" aria-label="关闭窗口" onClick={onClose}>
             <CloseOutlined />
           </button>
-        </Tooltip>
+        </HoverPopover>
       </div>
     </header>
   )

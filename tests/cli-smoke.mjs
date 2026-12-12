@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { access, cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -14,6 +14,8 @@ const gui = resolve(root, 'AutoShutdown-preview.exe')
 const env = { ...process.env, AUTOSHUTDOWN_PREVIEW_PREFS_DIR: root, WEBVIEW2_USER_DATA_FOLDER: resolve(root, 'webview') }
 const shellOptions = { env, windowsHide: true, timeout: 12000 }
 const readLog = () => readFile(resolve(root, 'logs/autoshutdown.log'), 'utf8')
+const preferences = resolve(root, 'preferences.json')
+const readPreferences = async () => JSON.parse(await readFile(preferences, 'utf8'))
 let pid
 
 async function call(args, expectedExit = 0) {
@@ -29,10 +31,11 @@ async function call(args, expectedExit = 0) {
 }
 
 try {
+  await writeFile(preferences, JSON.stringify({ countdownHistory: [30, 60, 0, 0, 0] }))
   assert.equal((await call(['status'])).code, 'APP_STOPPED')
   assert.equal((await call(['cancel'], 3)).code, 'TASK_NOT_FOUND')
   assert.equal((await call(['schedule', 'restart', '--in', '30s', '--force'], 2)).code, 'INVALID_ARGUMENT')
-  const created = await call(['schedule', 'restart', '--in', '30s', '--skip-when-fullscreen'])
+  const created = await call(['schedule', 'restart', '--in', '30s', '--skip-when-fullscreen', '--force', '--yes'])
   assert.equal(created.code, 'TASK_SCHEDULED')
   pid = Number((await readLog()).match(/app_started pid=(\d+)/)?.[1])
   assert.ok(pid)
@@ -42,6 +45,11 @@ try {
   assert.equal((await call(['schedule', 'shutdown', '--in', '30s'], 3)).code, 'TASK_ACTIVE')
   assert.equal((await call(['cancel', '--id', 'stale-id'], 3)).code, 'TASK_NOT_FOUND')
   assert.equal((await call(['cancel', '--id', created.data.task.id])).code, 'TASK_CANCELLED')
+  const cancelled = await readPreferences()
+  assert.deepEqual(cancelled.countdownHistory.slice(0, 2), [
+    { seconds: 30, action: 'restart', force: true, skipWhenBusy: true },
+    60
+  ])
   await run(gui, ['--shortcut', 'schedule', 'shutdown', '--in', '2s'], shellOptions)
   const deadline = Date.now() + 7000
   let snapshot

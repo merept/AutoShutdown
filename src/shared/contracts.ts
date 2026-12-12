@@ -1,4 +1,6 @@
 export type PowerAction = 'shutdown' | 'restart' | 'sleep' | 'hibernate'
+export type RecentTask = { seconds: number; action: PowerAction; force: boolean; skipWhenBusy: boolean }
+export type HistoryEntry = number | RecentTask
 export type ScheduleRequest = { action?: PowerAction } & (
   | { mode: 'countdown'; hours: number; minutes: number; seconds: number }
   | { mode: 'datetime'; targetAt: number }
@@ -23,8 +25,8 @@ export type Preferences = {
   appTheme: AppTheme
   sleepRecovery: SleepRecovery
   checkForUpdatesOnStartup: boolean
-  countdownHistory?: number[]
-  datetimeHistory?: number[]
+  countdownHistory?: HistoryEntry[]
+  datetimeHistory?: HistoryEntry[]
   countdownDraft?: [number, number, number]
   countdownPresets?: number[]
   datetimePresets?: number[]

@@ -5,9 +5,10 @@ import {
 import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Tag } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
+import HoverPopover from './HoverPopover'
 import SchedulePresets, { durationFields } from './SchedulePresets'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
-import type { AppSnapshot, PowerAction, CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
+import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, RecentTask, Result, ScheduleRequest } from '../../../shared/contracts'
 import { durationInSeconds, formatRemainingTime, formatShutdownTime, type Duration } from '../utils/scheduleTime'
 
 const powerIcons = {
@@ -22,10 +23,11 @@ const powerIcons = {
 type SchedulePanelProps = {
   mode: ScheduleRequest['mode']
   duration: Duration
-  history?: number[]
+  history?: HistoryEntry[]
   presets?: number[]
   onCountdownEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
   onDurationSelect: (value: Duration) => void
+  onHistorySelect: (task: RecentTask) => boolean
   date: Dayjs | null
   now: number
   taskActive: boolean
@@ -49,7 +51,7 @@ type SchedulePanelProps = {
 
 export default function SchedulePanel({
   mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
-  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect
+  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect, onHistorySelect
 }: SchedulePanelProps) {
   const [optionsOpen, setOptionsOpen] = useState(false)
   const selected = powerChoices[choice]
@@ -121,15 +123,16 @@ export default function SchedulePanel({
               <div className="grid grid-cols-3 gap-4">
                 {durationFields.map(({ key, label }) => (
                   <div className="time-card duration-card relative pb-3" key={key}>
-                    <button
-                      type="button"
-                      className="remove-duration"
-                      aria-label={`清空${label}`}
-                      title={`清空${label}`}
-                      onClick={() => onDurationChange(key, 0)}
-                    >
-                      <CloseOutlined />
-                    </button>
+                    <HoverPopover content={`清空${label}`}>
+                      <button
+                        type="button"
+                        className="remove-duration"
+                        aria-label={`清空${label}`}
+                        onClick={() => onDurationChange(key, 0)}
+                      >
+                        <CloseOutlined />
+                      </button>
+                    </HoverPopover>
                     <InputNumber
                       className="time-input"
                       variant="borderless"
@@ -168,6 +171,7 @@ export default function SchedulePanel({
               ready={ready}
               onEdit={onCountdownEdit}
               onSelect={selectPreset}
+              onHistorySelect={onHistorySelect}
             />
           </div>
           <div className="mb-5 flex items-center gap-2 text-xs text-(--muted-text)">

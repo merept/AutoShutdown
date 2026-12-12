@@ -3,7 +3,7 @@ import { Alert, ConfigProvider, Modal, theme } from 'antd'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, RecentTask, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
 import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
@@ -65,6 +65,22 @@ export default function App() {
   const [duration, setDuration] = useState<Duration>({ hours: 0, minutes: 30, seconds: 0 })
   const [date, setDate] = useState<Dayjs | null>(null)
   const [skipWhenBusy, setSkipWhenBusy] = useState(false)
+
+  function selectRecentTask(task: RecentTask) {
+    const choice = (Object.keys(powerChoices) as PowerChoice[]).find(key => {
+      const saved = powerChoices[key]
+      return saved.action === task.action && saved.force === task.force
+    })
+    if (!choice || !supportsPowerAction(task.action, snapshot?.powerCapabilities)) {
+      setError(`当前设备无法${powerLabel(task.action, task.force)}。`)
+      return false
+    }
+    selectPowerChoice(choice)
+    setSkipWhenBusy(task.skipWhenBusy)
+    setError(null)
+    return true
+  }
+
   const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean; skipWhenBusy: boolean } | null>(null)
   const [skip, setSkip] = useState(false)
   const [exit, setExit] = useState(false)
@@ -458,6 +474,7 @@ export default function App() {
                     return result
                   }}
                   onDurationSelect={changeDuration}
+                  onHistorySelect={selectRecentTask}
                   date={date}
                   now={now}
                   taskActive={taskActive}

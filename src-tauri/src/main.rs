@@ -3,12 +3,15 @@
 mod frontend;
 use auto_shutdown::{cli, scheduler};
 mod reminders;
+mod task_history;
 mod updates;
+mod window_placement;
 mod windows;
 
 use chrono::{Local, TimeZone, Timelike};
 use scheduler::{PowerAction, ScheduleRequest, Scheduler, SleepRecovery, Status, TaskSnapshot};
 use serde::{Deserialize, Serialize};
+use task_history::{HistoryEntry, RecentTask};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -50,8 +53,8 @@ struct Preferences {
     app_theme: AppTheme,
     sleep_recovery: SleepRecovery,
     check_for_updates_on_startup: bool,
-    countdown_history: [i64; 5],
-    datetime_history: [i64; 5],
+    countdown_history: [HistoryEntry; 5],
+    datetime_history: [HistoryEntry; 5],
     countdown_draft: [i64; 3],
     countdown_presets: [i64; 5],
     datetime_presets: [i64; 5],
@@ -73,8 +76,8 @@ impl Default for Preferences {
             app_theme: AppTheme::default(),
             sleep_recovery: SleepRecovery::default(),
             check_for_updates_on_startup: false,
-            countdown_history: [0; 5],
-            datetime_history: [-1; 5],
+            countdown_history: [HistoryEntry::Time(0); 5],
+            datetime_history: [HistoryEntry::Time(-1); 5],
             countdown_draft: [0, 30, 0],
             countdown_presets: default_countdown_presets(),
             datetime_presets: DEFAULT_DATETIME_PRESETS,
@@ -101,8 +104,9 @@ impl Preferences {
                 .unwrap_or_default(),
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
             countdown_history: serde_json::from_value(value["countdownHistory"].clone())
-                .unwrap_or_default(),
-            datetime_history: serde_json::from_value(value["datetimeHistory"].clone()).unwrap_or([-1; 5]),
+                .unwrap_or([HistoryEntry::Time(0); 5]),
+            datetime_history: serde_json::from_value(value["datetimeHistory"].clone())
+                .unwrap_or([HistoryEntry::Time(-1); 5]),
             countdown_draft: serde_json::from_value(value["countdownDraft"].clone()).unwrap_or([0, 30, 0]),
             countdown_presets: serde_json::from_value(value["countdownPresets"].clone())
                 .unwrap_or_else(|_| default_countdown_presets()),
@@ -139,6 +143,7 @@ struct State {
 struct Desktop {
     state: Mutex<State>,
     preferences_path: PathBuf,
+    window_placement: window_placement::WindowPlacement,
     tray_status: MenuItem<tauri::Wry>,
     tray_cancel: MenuItem<tauri::Wry>,
     tray_delay_five: MenuItem<tauri::Wry>,
@@ -198,7 +203,8 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     }
     let handle = app;
     let dev_url = app.config().build.dev_url.clone();
-    let mut window_builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    let config = &app.config().app.windows[0];
+    let mut window_builder = WebviewWindowBuilder::from_config(app, config)?;
     if let Some(directory) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
         window_builder = window_builder.data_directory(PathBuf::from(directory));
     }
@@ -218,15 +224,29 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
     eprintln!("dbg window built");
+    let desktop = app.state::<Desktop>();
+    let min_size = [
+        config.min_width.unwrap_or(0.0),
+        config.min_height.unwrap_or(0.0),
+    ];
+    if let Err(error) = desktop.window_placement.restore(&window, min_size) {
+        eprintln!("无法恢复窗口布局：{error}");
+    }
+
     window.on_window_event({
         let handle = handle.clone();
+        let window = window.clone();
         move |event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = handle.emit_to("main", "app:window-close-requested", ());
             }
             WindowEvent::Resized(_) => {
+                handle.state::<Desktop>().window_placement.record(&window);
                 publish(&handle);
+            }
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                handle.state::<Desktop>().window_placement.record(&window);
             }
             _ => {
             }
@@ -366,16 +386,17 @@ fn start_task(
         let target_at = request.target(started_at).map_err(|error| ("INVALID_ARGUMENT", error))?;
         let mut preferences = state.preferences;
         preferences.skip_warning |= skip_warning && !force;
+        let recent = |seconds| RecentTask { seconds, action, force, skip_when_busy };
         if matches!(request, ScheduleRequest::Countdown { .. }) {
-            remember_time(&mut preferences.countdown_history, (target_at - started_at) / 1000, 0);
+            task_history::remember(&mut preferences.countdown_history, recent((target_at - started_at) / 1000), 0);
         } else if let (Some(start), Some(target)) = (
             Local.timestamp_millis_opt(started_at).single(),
             Local.timestamp_millis_opt(target_at).single(),
         ) {
             let days = (target.date_naive() - start.date_naive()).num_days();
-            if (0..=1).contains(&days) {
+            if days >= 0 {
                 let seconds = days * 86_400 + i64::from(target.num_seconds_from_midnight());
-                remember_time(&mut preferences.datetime_history, seconds, -1);
+                task_history::remember(&mut preferences.datetime_history, recent(seconds), -1);
             }
         }
         if preferences.skip_warning != state.preferences.skip_warning
@@ -531,17 +552,11 @@ fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64
     }
 }
 
-fn history_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64; 5], i64) {
+fn history_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [HistoryEntry; 5], i64) {
     match mode {
         PresetMode::Countdown => (&mut preferences.countdown_history, 0),
         PresetMode::Datetime => (&mut preferences.datetime_history, -1),
     }
-}
-
-fn remember_time(entries: &mut [i64; 5], seconds: i64, empty: i64) {
-    remove_preset(entries, seconds, empty);
-    entries.rotate_right(1);
-    entries[0] = seconds;
 }
 
 #[tauri::command]
@@ -599,11 +614,11 @@ fn edit_countdown(app: AppHandle, edit: CountdownEdit) -> Result<Preferences, St
             }
             CountdownEdit::RemoveHistory { mode, seconds } => {
                 let (entries, empty) = history_entries(&mut preferences, mode);
-                remove_preset(entries, seconds, empty);
+                task_history::remove(entries, seconds, empty);
             }
             CountdownEdit::ClearHistory { mode } => {
                 let (entries, empty) = history_entries(&mut preferences, mode);
-                *entries = [empty; 5];
+                *entries = [HistoryEntry::Time(empty); 5];
             }
         }
         preferences.save(&desktop.preferences_path)?;
@@ -698,8 +713,12 @@ fn hide_window(app: &AppHandle) -> Result<(), String> {
     if app.tray_by_id("main").is_none() {
         return Err("系统托盘不可用，窗口将保持打开。".into());
     }
-    app.get_webview_window("main").ok_or("主窗口未打开")?.hide().map_err(|error| error.to_string())?;
     let desktop = app.state::<Desktop>();
+    desktop.window_placement.flush();
+    app.get_webview_window("main")
+        .ok_or("主窗口未打开")?
+        .hide()
+        .map_err(|error| error.to_string())?;
     let mut state = desktop.state.lock().unwrap();
     if !state.preferences.tray_hint_seen {
         let _ = app
@@ -898,6 +917,7 @@ fn main() {
                     preferences,
                     ..State::default()
                 }),
+                window_placement: window_placement::WindowPlacement::new(&preferences_path),
                 preferences_path,
                 tray_status,
                 tray_cancel,
@@ -986,6 +1006,11 @@ fn main() {
             reminders::reminder_action,
             reminders::open_log_directory
         ])
-        .run(tauri::generate_context!(assets = frontend))
-        .expect("启动 AutoShutdown 失败");
+        .build(tauri::generate_context!(assets = frontend))
+        .expect("启动 AutoShutdown 失败")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Desktop>().window_placement.flush();
+            }
+        });
 }

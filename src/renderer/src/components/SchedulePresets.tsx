@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, Button, InputNumber, Popover, Select } from 'antd'
-import type { CountdownEdit, Result, ScheduleRequest } from '../../../shared/contracts'
+import type { CountdownEdit, HistoryEntry, RecentTask, Result, ScheduleRequest } from '../../../shared/contracts'
+import HoverPopover from './HoverPopover'
 import RemovableDurationButton from './RemovableDurationButton'
+import { powerLabel } from '../utils/powerAction'
 import { durationInSeconds, formatRemainingTime, type Duration } from '../utils/scheduleTime'
 
 const emptyDuration: Duration = { hours: 0, minutes: 0, seconds: 0 }
@@ -16,13 +18,14 @@ export const durationFields = [
 type SchedulePresetsProps = {
   mode: ScheduleRequest['mode']
   presets?: number[]
-  history?: number[]
+  history?: HistoryEntry[]
   ready: boolean
   onEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
   onSelect: (seconds: number) => void
+  onHistorySelect: (task: RecentTask) => boolean
 }
 
-export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect }: SchedulePresetsProps) {
+export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect, onHistorySelect }: SchedulePresetsProps) {
   const [presetOpen, setPresetOpen] = useState(false)
   const [presetDraft, setPresetDraft] = useState(emptyDuration)
   const [day, setDay] = useState(0)
@@ -33,12 +36,16 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
   const presetEntries = scheduled
     ? (presets ?? [43200, 64800, 86400]).filter(seconds => seconds >= 0)
     : (presets ?? [1800, 3600, 7200]).filter(seconds => seconds > 0)
-  const historyEntries = (history ?? []).filter(seconds => scheduled ? seconds >= 0 : seconds > 0)
+  const historyEntries = (history ?? [])
+    .map(entry => typeof entry === 'number' ? { seconds: entry, task: null } : { seconds: entry.seconds, task: entry })
+    .filter(({ seconds }) => scheduled ? seconds >= 0 : seconds > 0)
 
   function label(seconds: number) {
     if (scheduled) {
       const time = formatRemainingTime((seconds % 86400) * 1000, 0)
-      return `${seconds < 86400 ? '今日' : '明日'} ${seconds % 60 === 0 ? time.slice(0, 5) : time}`
+      const days = Math.floor(seconds / 86400)
+      const dayLabel = days === 0 ? '今日' : days === 1 ? '明日' : `${days} 天后`
+      return `${dayLabel} ${seconds % 60 === 0 ? time.slice(0, 5) : time}`
     }
     if (seconds % 3600 === 0) return `${seconds / 3600} 小时`
     if (seconds < 3600 && seconds % 60 === 0) return `${seconds / 60} 分钟`
@@ -153,29 +160,40 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
       </div>
       {historyEntries.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${modeLabel}历史`}>
-          <span className="text-xs text-(--muted-text)">最近使用</span>
-          {historyEntries.map(seconds => (
+          <span className="shrink-0 text-xs text-(--muted-text)">最近使用</span>
+          {historyEntries.map(({ seconds, task }) => (
             <RemovableDurationButton
               key={seconds}
+              details={task ? (
+                <>
+                  <div>{powerLabel(task.action, task.force)}</div>
+                  {task.skipWhenBusy && <div>全屏时跳过</div>}
+                </>
+              ) : undefined}
               removeLabel={`删除历史 ${scheduled ? label(seconds) : formatRemainingTime(seconds * 1000, 0)}`}
               disabled={editing || !ready}
-              onSelect={() => onSelect(seconds)}
+              onSelect={() => {
+                if (!task || onHistorySelect(task)) {
+                  onSelect(seconds)
+                }
+              }}
               onRemove={() => void editCountdown({ action: 'removeHistory', mode, seconds })}
             >
               {scheduled ? label(seconds) : formatRemainingTime(seconds * 1000, 0)}
             </RemovableDurationButton>
           ))}
-          <Button
-            size="small"
-            type="text"
-            danger
-            style={{ width: 20, minWidth: 20, height: 20, padding: 0 }}
-            title="清空最近使用"
-            aria-label="清空最近使用"
-            icon={<CloseOutlined style={{ fontSize: 10 }} />}
-            disabled={editing || !ready}
-            onClick={() => void editCountdown({ action: 'clearHistory', mode })}
-          />
+          <HoverPopover content="清空最近使用">
+            <Button
+              size="small"
+              type="text"
+              danger
+              style={{ width: 20, minWidth: 20, height: 20, padding: 0 }}
+              aria-label="清空最近使用"
+              icon={<CloseOutlined style={{ fontSize: 10 }} />}
+              disabled={editing || !ready}
+              onClick={() => void editCountdown({ action: 'clearHistory', mode })}
+            />
+          </HoverPopover>
         </div>
       )}
       {!presetOpen && editError && <Alert type="error" title={editError} />}

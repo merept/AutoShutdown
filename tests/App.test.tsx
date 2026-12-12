@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { ConfigProvider } from 'antd'
 import App from '../src/renderer/src/App'
 import type { AppSnapshot, ShutdownAppAPI } from '../src/shared/contracts'
+import { version } from '../package.json'
+import releaseNotes from '../RELEASE.txt?raw'
 let api: ShutdownAppAPI
 let value: AppSnapshot
 let exitListener: () => void
@@ -86,6 +88,21 @@ it('在设置页提供三种睡眠恢复策略', async () => {
   await userEvent.click(screen.getByRole('radio', { name: '恢复后立即执行' }))
   expect(screen.getByText('系统恢复后即执行，锁屏期间也可能关机。')).toBeInTheDocument()
   expect(api.setSleepRecovery).toHaveBeenLastCalledWith({ mode: 'immediate', delayMinutes: 10 })
+})
+
+it('可离线查看当前版本的更新日志', async () => {
+  vi.mocked(api.updates!.check).mockResolvedValue({ ok: false, error: 'offline' })
+  const user = userEvent.setup()
+  render(<ConfigProvider theme={{ token: { motion: false } }}><App /></ConfigProvider>)
+  await user.click(await screen.findByRole('button', { name: '设置' }))
+  await user.click(screen.getByRole('button', { name: '查看更新日志' }))
+  const dialog = within(await screen.findByRole('dialog', { name: `版本 ${version} 更新日志` }))
+  const items = releaseNotes.trim().split(/\r?\n/).filter(line => line.trim())
+  expect(dialog.getAllByRole('listitem')).toHaveLength(items.length)
+  expect(dialog.getByText(items[0].replace(/^•\s*/, ''))).toBeInTheDocument()
+  expect(api.updates!.check).not.toHaveBeenCalled()
+  await user.click(dialog.getByText(/^关\s*闭$/))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: `版本 ${version} 更新日志` })).not.toBeInTheDocument())
 })
 
 it('手动检查在弹窗显示更新说明，并按版本号请求安装', async () => {
@@ -381,6 +398,35 @@ it('定时历史复用今日和明日格式并只填入表单', async () => {
   await user.click(history.getByRole('button', { name: '明日 23:59:59' }))
   expect((screen.getByRole('textbox', { name: '关机日期和时间' }) as HTMLInputElement).value).toMatch(/ 23:59:59$/)
   expect(api.start).not.toHaveBeenCalled()
+})
+
+it('选择强制重启历史会同步主按钮与全屏避让，并继续要求确认', async () => {
+  value.preferences.countdownHistory = [{ seconds: 1200, action: 'restart', force: true, skipWhenBusy: true }]
+  const user = userEvent.setup()
+  render(<App />)
+  const entry = await screen.findByRole('button', { name: '00:20:00' })
+  await user.hover(entry)
+  expect((await screen.findByText('强制重启')).closest('.ant-popover')).toBeInTheDocument()
+  await user.click(entry)
+  await user.unhover(entry)
+  expect(api.start).not.toHaveBeenCalled()
+  const start = screen.getByRole('button', { name: '开始强制重启任务' })
+  expect(start).toBeEnabled()
+  await user.click(start)
+  const dialog = (await screen.findByText('强制重启提醒')).closest<HTMLElement>('[role="dialog"]')!
+  await user.click(within(dialog).getByRole('button', { name: '确认并开始' }))
+  expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 20, seconds: 0, action: 'restart' }, false, true, true)
+})
+
+it('旧版的最近一次任务结果不出现在最近使用区域', async () => {
+  value.preferences.countdownHistory = [1200]
+  Object.assign(value.preferences, {
+    lastTaskResult: { action: 'restart', force: false, outcome: 'missed', at: Date.now() }
+  })
+  render(<App />)
+  const history = await screen.findByRole('group', { name: '倒计时历史' })
+  expect(within(history).getByRole('button', { name: '00:20:00' })).toBeVisible()
+  expect(screen.queryByRole('status', { name: '最近一次' })).not.toBeInTheDocument()
 })
 
 it.each([['强制关机', '关机'], ['强制重启', '重启'], ['睡眠', '睡眠'], ['休眠', '休眠']])('选择%s后重新启动恢复为%s', async (selected, restored) => {

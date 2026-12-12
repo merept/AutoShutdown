@@ -1,5 +1,5 @@
 use std::{io, path::PathBuf};
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -9,7 +9,7 @@ mod pipe;
 pub use pipe::{endpoint, serve};
 
 pub const HELP: &str = "AutoShutdown CLI
-  autoshutdown-cli schedule <shutdown|restart|sleep|hibernate> (--in <1h30m> | --at <日期时间>)
+  autoshutdown-cli schedule <shutdown|restart|sleep|hibernate> (--in <1h30m> | --at <日期时间或当天时间>)
       [--force --yes] [--skip-when-fullscreen] [--notify] [--json]
   autoshutdown-cli status [--json]
   autoshutdown-cli cancel [--id <任务ID>] [--notify] [--json]
@@ -166,7 +166,13 @@ pub fn command_time(value: &str) -> Result<i64, String> {
     let local = ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"]
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(value, format).ok())
-        .ok_or("请使用 YYYY-MM-DD HH:MM 或带偏移量的 ISO 8601 时间。")?;
+        .or_else(|| {
+            ["%H:%M:%S", "%H:%M"]
+                .iter()
+                .find_map(|format| NaiveTime::parse_from_str(value, format).ok())
+                .map(|time| Local::now().date_naive().and_time(time))
+        })
+        .ok_or("请使用 HH:MM[:SS]、YYYY-MM-DD HH:MM[:SS] 或带偏移量的 ISO 8601 时间。")?;
     Local.from_local_datetime(&local).single().map(|time| time.timestamp_millis())
         .ok_or_else(|| "该本地时间不存在或有歧义，请指定时区偏移量。".into())
 }

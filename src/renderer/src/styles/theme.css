@@ -48,3 +48,22 @@
   --card-focus-background: #243448;
   --card-shadow: #0002;
 }
+
+body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
+  box-shadow: 0 0 0 1px #536174, 0 8px 24px #0009;
+}
+
+.ant-popover.hover-popover {
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.hover-popover .ant-popover-container {
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.hover-popover .ant-popover-arrow {
+  scale: 0.5;
+}
