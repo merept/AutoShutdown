@@ -11,7 +11,7 @@ mod windows;
 use chrono::{Local, TimeZone, Timelike};
 use scheduler::{PowerAction, ScheduleRequest, Scheduler, SleepRecovery, Status, TaskSnapshot};
 use serde::{Deserialize, Serialize};
-use task_history::{HistoryEntry, RecentTask};
+use task_history::{HistoryEntry, SavedSchedule};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -56,16 +56,37 @@ struct Preferences {
     countdown_history: [HistoryEntry; 5],
     datetime_history: [HistoryEntry; 5],
     countdown_draft: [i64; 3],
-    countdown_presets: [i64; 5],
-    datetime_presets: [i64; 5],
-}
-
-fn default_countdown_presets() -> [i64; 5] {
-    [1800, 3600, 7200, 0, 0]
+    countdown_presets: [SavedSchedule; 5],
+    datetime_presets: [SavedSchedule; 5],
 }
 
 const EMPTY_DATETIME_PRESET: i64 = -1;
+const DEFAULT_COUNTDOWN_PRESETS: [i64; 5] = [1800, 3600, 7200, 0, 0];
 const DEFAULT_DATETIME_PRESETS: [i64; 5] = [43_200, 64_800, 86_400, EMPTY_DATETIME_PRESET, EMPTY_DATETIME_PRESET];
+
+fn read_presets(value: &serde_json::Value, defaults: [i64; 5]) -> ([SavedSchedule; 5], bool) {
+    if let Ok(presets) = serde_json::from_value::<[SavedSchedule; 5]>(value.clone()) {
+        return (presets, false);
+    }
+    if let Ok(seconds) = serde_json::from_value::<[i64; 5]>(value.clone()) {
+        return (seconds.map(SavedSchedule::shutdown), true);
+    }
+    (defaults.map(SavedSchedule::shutdown), false)
+}
+
+#[test]
+fn default_presets_use_normal_shutdown() {
+    let preferences = Preferences::default();
+    for (presets, expected_times) in [
+        (preferences.countdown_presets, [1800, 3600, 7200, 0, 0]),
+        (preferences.datetime_presets, [43_200, 64_800, 86_400, -1, -1]),
+    ] {
+        assert_eq!(presets.map(|preset| preset.seconds), expected_times);
+        assert!(presets.iter().all(|preset| {
+            preset.action == PowerAction::Shutdown && !preset.force && !preset.skip_when_busy
+        }));
+    }
+}
 
 impl Default for Preferences {
     fn default() -> Self {
@@ -79,19 +100,21 @@ impl Default for Preferences {
             countdown_history: [HistoryEntry::Time(0); 5],
             datetime_history: [HistoryEntry::Time(-1); 5],
             countdown_draft: [0, 30, 0],
-            countdown_presets: default_countdown_presets(),
-            datetime_presets: DEFAULT_DATETIME_PRESETS,
+            countdown_presets: DEFAULT_COUNTDOWN_PRESETS.map(SavedSchedule::shutdown),
+            datetime_presets: DEFAULT_DATETIME_PRESETS.map(SavedSchedule::shutdown),
         }
     }
 }
 
 impl Preferences {
-    fn read(path: &Path) -> Self {
+    fn read(path: &Path, preferences_path: &Path) -> Self {
         let Ok(contents) = fs::read(path) else {
             return Self::default();
         };
         let value: serde_json::Value = serde_json::from_slice(&contents).unwrap_or_default();
-        Self {
+        let (countdown_presets, migrate_countdown) = read_presets(&value["countdownPresets"], DEFAULT_COUNTDOWN_PRESETS);
+        let (datetime_presets, migrate_datetime) = read_presets(&value["datetimePresets"], DEFAULT_DATETIME_PRESETS);
+        let preferences = Self {
             skip_warning: value["skipWarning"].as_bool() == Some(true),
             tray_hint_seen: value["trayHintSeen"].as_bool() == Some(true),
             close_behavior: serde_json::from_value(value["closeBehavior"].clone())
@@ -108,11 +131,15 @@ impl Preferences {
             datetime_history: serde_json::from_value(value["datetimeHistory"].clone())
                 .unwrap_or([HistoryEntry::Time(-1); 5]),
             countdown_draft: serde_json::from_value(value["countdownDraft"].clone()).unwrap_or([0, 30, 0]),
-            countdown_presets: serde_json::from_value(value["countdownPresets"].clone())
-                .unwrap_or_else(|_| default_countdown_presets()),
-            datetime_presets: serde_json::from_value(value["datetimePresets"].clone())
-                .unwrap_or(DEFAULT_DATETIME_PRESETS),
+            countdown_presets,
+            datetime_presets,
+        };
+        if migrate_countdown || migrate_datetime {
+            if let Err(error) = preferences.save(preferences_path) {
+                eprintln!("迁移预设失败：{error}");
+            }
         }
+        preferences
     }
 
     fn save(self, path: &Path) -> Result<(), String> {
@@ -386,7 +413,7 @@ fn start_task(
         let target_at = request.target(started_at).map_err(|error| ("INVALID_ARGUMENT", error))?;
         let mut preferences = state.preferences;
         preferences.skip_warning |= skip_warning && !force;
-        let recent = |seconds| RecentTask { seconds, action, force, skip_when_busy };
+        let recent = |seconds| SavedSchedule { seconds, action, force, skip_when_busy };
         if matches!(request, ScheduleRequest::Countdown { .. }) {
             task_history::remember(&mut preferences.countdown_history, recent((target_at - started_at) / 1000), 0);
         } else if let (Some(start), Some(target)) = (
@@ -539,13 +566,13 @@ enum PresetMode {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 enum CountdownEdit {
-    AddPreset { mode: PresetMode, seconds: i64 },
+    AddPreset { mode: PresetMode, preset: SavedSchedule },
     RemovePreset { mode: PresetMode, seconds: i64 },
     RemoveHistory { mode: PresetMode, seconds: i64 },
     ClearHistory { mode: PresetMode },
 }
 
-fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [i64; 5], i64) {
+fn preset_entries(preferences: &mut Preferences, mode: PresetMode) -> (&mut [SavedSchedule; 5], i64) {
     match mode {
         PresetMode::Countdown => (&mut preferences.countdown_presets, 0),
         PresetMode::Datetime => (&mut preferences.datetime_presets, EMPTY_DATETIME_PRESET),
@@ -573,10 +600,10 @@ fn save_countdown_draft(app: AppHandle, draft: [i64; 3]) -> Result<(), String> {
     Ok(())
 }
 
-fn remove_preset(entries: &mut [i64; 5], seconds: i64, empty: i64) {
-    if let Some(index) = entries.iter().position(|&entry| entry == seconds && seconds != empty) {
+fn remove_preset(entries: &mut [SavedSchedule; 5], seconds: i64, empty: i64) {
+    if let Some(index) = entries.iter().position(|entry| entry.seconds == seconds && seconds != empty) {
         entries[index..].rotate_left(1);
-        entries[4] = empty;
+        entries[4] = SavedSchedule::shutdown(empty);
     }
 }
 
@@ -587,7 +614,8 @@ fn edit_countdown(app: AppHandle, edit: CountdownEdit) -> Result<Preferences, St
         let mut state = desktop.state.lock().unwrap();
         let mut preferences = state.preferences;
         match edit {
-            CountdownEdit::AddPreset { mode, seconds } => {
+            CountdownEdit::AddPreset { mode, mut preset } => {
+                let seconds = preset.seconds;
                 match mode {
                     PresetMode::Countdown => {
                         let target_at = seconds.checked_mul(1000)
@@ -601,12 +629,13 @@ fn edit_countdown(app: AppHandle, edit: CountdownEdit) -> Result<Preferences, St
                     }
                 }
                 let (entries, empty) = preset_entries(&mut preferences, mode);
-                if entries.contains(&seconds) {
+                if entries.iter().any(|entry| entry.seconds == seconds) {
                     return Err("该预设已存在".into());
                 }
-                let slot = entries.iter_mut().find(|entry| **entry == empty)
+                let slot = entries.iter_mut().find(|entry| entry.seconds == empty)
                     .ok_or("最多可保存 5 个预设")?;
-                *slot = seconds;
+                preset.force = preset.force && !preset.action.suspends();
+                *slot = preset;
             }
             CountdownEdit::RemovePreset { mode, seconds } => {
                 let (entries, empty) = preset_entries(&mut preferences, mode);
@@ -887,7 +916,7 @@ fn main() {
             let preferences = existing
                 .iter()
                 .find(|path| path.is_file())
-                .map(|path| Preferences::read(path))
+                .map(|path| Preferences::read(path, &preferences_path))
                 .unwrap_or_default();
             let tray_status =
                 MenuItem::with_id(app, "status", "当前没有关机任务", false, None::<&str>)?;

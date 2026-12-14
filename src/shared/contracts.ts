@@ -1,6 +1,6 @@
 export type PowerAction = 'shutdown' | 'restart' | 'sleep' | 'hibernate'
-export type RecentTask = { seconds: number; action: PowerAction; force: boolean; skipWhenBusy: boolean }
-export type HistoryEntry = number | RecentTask
+export type SavedSchedule = { seconds: number; action: PowerAction; force: boolean; skipWhenBusy: boolean }
+export type HistoryEntry = number | SavedSchedule
 export type ScheduleRequest = { action?: PowerAction } & (
   | { mode: 'countdown'; hours: number; minutes: number; seconds: number }
   | { mode: 'datetime'; targetAt: number }
@@ -28,11 +28,12 @@ export type Preferences = {
   countdownHistory?: HistoryEntry[]
   datetimeHistory?: HistoryEntry[]
   countdownDraft?: [number, number, number]
-  countdownPresets?: number[]
-  datetimePresets?: number[]
+  countdownPresets?: SavedSchedule[]
+  datetimePresets?: SavedSchedule[]
 }
 export type CountdownEdit =
-  | { action: 'addPreset' | 'removePreset'; mode: ScheduleRequest['mode']; seconds: number }
+  | { action: 'addPreset'; mode: ScheduleRequest['mode']; preset: SavedSchedule }
+  | { action: 'removePreset'; mode: ScheduleRequest['mode']; seconds: number }
   | { action: 'removeHistory'; mode: ScheduleRequest['mode']; seconds: number }
   | { action: 'clearHistory'; mode: ScheduleRequest['mode'] }
 export type WindowState = { maximized: boolean }

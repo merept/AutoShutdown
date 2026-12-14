@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, ConfigProvider, Modal, theme } from 'antd'
+import { ConfigProvider, Modal, theme } from 'antd'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
-import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, RecentTask, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
+import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, SavedSchedule, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
 import AppDialogs from './components/AppDialogs'
+import PageAlert from './components/PageAlert'
 import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
 import ReleaseNotes from './components/ReleaseNotes'
@@ -67,7 +68,7 @@ export default function App() {
   const [date, setDate] = useState<Dayjs | null>(null)
   const [skipWhenBusy, setSkipWhenBusy] = useState(false)
 
-  function selectRecentTask(task: RecentTask) {
+  function selectScheduleOptions(task: SavedSchedule) {
     const choice = (Object.keys(powerChoices) as PowerChoice[]).find(key => {
       const saved = powerChoices[key]
       return saved.action === task.action && saved.force === task.force
@@ -98,6 +99,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const invalidDateMessage = '请选择晚于当前时间的关机日期和时间'
   const [error, setError] = useState<string | null>(null)
+  const [taskWarningDismissed, setTaskWarningDismissed] = useState(false)
+  const pageRevision = useRef(0)
   const [now, setNow] = useState(Date.now())
   const updates = window.shutdownApp?.updates
   const [checkingUpdate, setCheckingUpdate] = useState(false)
@@ -238,17 +241,20 @@ export default function App() {
   }, [requestWindowClose])
 
   async function perform<T>(operation: () => Promise<Result<T>>, success: (value: T) => void) {
+    const page = pageRevision.current
     setBusy(true)
     setError(null)
     try {
       const result = await operation()
       if (result.ok) {
         success(result.value)
-      } else {
+      } else if (page === pageRevision.current) {
         setError(result.error)
       }
     } catch {
-      setError('操作失败，请重试')
+      if (page === pageRevision.current) {
+        setError('操作失败，请重试')
+      }
     } finally {
       setBusy(false)
     }
@@ -263,6 +269,7 @@ export default function App() {
     save: () => Promise<Result<Preferences>>
   ) {
     const revision = ++preferenceRevision.current[key]
+    const page = pageRevision.current
     setPreferenceDraft(current => ({ ...current, [key]: value }))
     setError(null)
     preferenceWrite.current = preferenceWrite.current.then(async () => {
@@ -272,11 +279,11 @@ export default function App() {
           setSnapshot(current => current
             ? { ...current, preferences: { ...current.preferences, [key]: result.value[key] } }
             : current)
-        } else if (revision === preferenceRevision.current[key]) {
+        } else if (revision === preferenceRevision.current[key] && page === pageRevision.current) {
           setError(result.error)
         }
       } catch {
-        if (revision === preferenceRevision.current[key]) {
+        if (revision === preferenceRevision.current[key] && page === pageRevision.current) {
           setError('保存设置失败，请重试')
         }
       } finally {
@@ -289,6 +296,7 @@ export default function App() {
 
   function changeCloseBehavior(behavior: CloseBehavior) {
     const revision = ++closePreferenceRevision.current
+    const page = pageRevision.current
     setCloseBehaviorDraft(behavior)
     setError(null)
 
@@ -297,11 +305,11 @@ export default function App() {
         const result = await window.shutdownApp.setCloseBehavior(behavior)
         if (result.ok) {
           setPreferences(result.value)
-        } else if (revision === closePreferenceRevision.current) {
+        } else if (revision === closePreferenceRevision.current && page === pageRevision.current) {
           setError(result.error)
         }
       } catch {
-        if (revision === closePreferenceRevision.current) {
+        if (revision === closePreferenceRevision.current && page === pageRevision.current) {
           setError('保存关闭窗口选项失败，请重试')
         }
       } finally {
@@ -316,9 +324,10 @@ export default function App() {
     draftReady.current = true
     setDuration(value)
     if (isTauri()) {
+      const page = pageRevision.current
       draftSave.current = draftSave.current.then(async () => {
         const result = await call('save_countdown_draft', { draft: [value.hours, value.minutes, value.seconds] })
-        if (!result.ok) {
+        if (!result.ok && page === pageRevision.current) {
           setError(result.error)
         }
       })
@@ -368,13 +377,30 @@ export default function App() {
   const selectedTheme = snapshot?.preferences.appTheme ?? 'system'
   const dark = selectedTheme === 'system' ? systemDark : selectedTheme === 'dark'
   const updateNotes = availableUpdate?.notes
+  const taskWarning = activeTask?.status === 'error' || activeTask?.status === 'missed' || activeTask?.status === 'skipped'
+    ? activeTask.message
+    : null
+
+  useEffect(() => {
+    setTaskWarningDismissed(false)
+  }, [activeTask?.status, taskWarning])
+
+  function navigateTo(page: ScheduleRequest['mode'] | 'settings') {
+    if (page === (settings ? 'settings' : mode)) return
+    pageRevision.current += 1
+    setError(null)
+    setTaskWarningDismissed(Boolean(taskWarning))
+    if (page !== 'settings') {
+      setMode(page)
+    }
+    showSettings(page === 'settings')
+  }
 
   async function installUpdate() {
     if (!updates || !availableUpdate || taskActive || updateProgress) return
     const { version } = availableUpdate
     setAvailableUpdate(null)
-    setError(current => current === invalidDateMessage ? null : current)
-    showSettings(true)
+    navigateTo('settings')
     setUpdateProgress({ stage: 'downloading', percent: null })
     setUpdateStatus(null)
     setInstallError(null)
@@ -416,24 +442,16 @@ export default function App() {
             busy={busy}
             taskActive={taskActive}
 
-            onModeChange={value => {
-              if (settings || value !== mode) {
-                setError(current => current === invalidDateMessage ? null : current)
-              }
-              setMode(value)
-              showSettings(false)
-            }}
-
-            onSettings={() => {
-              setError(current => current === invalidDateMessage ? null : current)
-              showSettings(true)
-            }}
+            onModeChange={navigateTo}
+            onSettings={() => navigateTo('settings')}
           />
           <main className="app-main">
             <div className="main-content mx-auto flex w-full max-w-[740px] flex-col">
-              {error && <Alert type="error" showIcon title={error} closable afterClose={() => setError(null)} />}
-              {(activeTask?.status === 'error' || activeTask?.status === 'missed' || activeTask?.status === 'skipped') && (
-                <Alert type="warning" showIcon title={activeTask.message} />
+              {error && (
+                <PageAlert key={`error:${error}`} type="error" title={error} afterClose={() => setError(null)} />
+              )}
+              {taskWarning && !taskWarningDismissed && (
+                <PageAlert key={`warning:${taskWarning}`} type="warning" title={taskWarning} />
               )}
               {settings ? (
                 <SettingsPanel
@@ -475,7 +493,7 @@ export default function App() {
                     return result
                   }}
                   onDurationSelect={changeDuration}
-                  onHistorySelect={selectRecentTask}
+                  onScheduleOptionsSelect={selectScheduleOptions}
                   date={date}
                   now={now}
                   taskActive={taskActive}
@@ -527,7 +545,7 @@ export default function App() {
           onOpenSleepRecoverySettings={() => {
             focusSleepRecovery.current = true
             setPending(null)
-            showSettings(true)
+            navigateTo('settings')
           }}
 
           onWarningCancel={() => {

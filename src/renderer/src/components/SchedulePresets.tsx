@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
-import { Alert, Button, InputNumber, Popover, Select } from 'antd'
-import type { CountdownEdit, HistoryEntry, RecentTask, Result, ScheduleRequest } from '../../../shared/contracts'
+import { Alert, Button, Checkbox, InputNumber, Popover, Select } from 'antd'
+import type { AppSnapshot, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
 import HoverPopover from './HoverPopover'
 import RemovableDurationButton from './RemovableDurationButton'
-import { powerLabel } from '../utils/powerAction'
+import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
 import { durationInSeconds, formatRemainingTime, type Duration } from '../utils/scheduleTime'
 
 const emptyDuration: Duration = { hours: 0, minutes: 0, seconds: 0 }
@@ -15,30 +15,50 @@ export const durationFields = [
   { key: 'seconds', label: '秒', shortLabel: '秒' }
 ] as const
 
+function historyDurationLabel(seconds: number) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  const remainingSeconds = seconds % 60
+  return [hours && `${hours} 小时`, minutes && `${minutes} 分钟`, remainingSeconds && `${remainingSeconds} 秒`]
+    .filter(Boolean).join(' ')
+}
+
 type SchedulePresetsProps = {
   mode: ScheduleRequest['mode']
-  presets?: number[]
+  presets?: SavedSchedule[]
   history?: HistoryEntry[]
   ready: boolean
   onEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
   onSelect: (seconds: number) => void
-  onHistorySelect: (task: RecentTask) => boolean
+  onScheduleOptionsSelect: (task: SavedSchedule) => boolean
+  capabilities: AppSnapshot['powerCapabilities']
 }
 
-export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect, onHistorySelect }: SchedulePresetsProps) {
+export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect, onScheduleOptionsSelect, capabilities }: SchedulePresetsProps) {
   const [presetOpen, setPresetOpen] = useState(false)
   const [presetDraft, setPresetDraft] = useState(emptyDuration)
+  const [powerChoice, setPowerChoice] = useState<PowerChoice>('shutdown')
+  const [skipWhenBusy, setSkipWhenBusy] = useState(false)
   const [day, setDay] = useState(0)
   const [editing, setEditing] = useState(false)
   const [editError, setEditError] = useState('')
   const scheduled = mode === 'datetime'
   const modeLabel = scheduled ? '定时关机' : '倒计时'
-  const presetEntries = scheduled
-    ? (presets ?? [43200, 64800, 86400]).filter(seconds => seconds >= 0)
-    : (presets ?? [1800, 3600, 7200]).filter(seconds => seconds > 0)
+  const defaultTimes = scheduled ? [43200, 64800, 86400] : [1800, 3600, 7200]
+  const presetEntries = (presets ?? defaultTimes.map(seconds => ({ seconds, ...powerChoices.shutdown, skipWhenBusy: false })))
+    .filter(({ seconds }) => scheduled ? seconds >= 0 : seconds > 0)
   const historyEntries = (history ?? [])
     .map(entry => typeof entry === 'number' ? { seconds: entry, task: null } : { seconds: entry.seconds, task: entry })
     .filter(({ seconds }) => scheduled ? seconds >= 0 : seconds > 0)
+
+  function optionsDetails(task: SavedSchedule) {
+    return (
+      <>
+        <div>{powerLabel(task.action, task.force)}</div>
+        {task.skipWhenBusy && <div>全屏时跳过</div>}
+      </>
+    )
+  }
 
   function label(seconds: number) {
     if (scheduled) {
@@ -71,15 +91,20 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
     <div className="mt-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${modeLabel}预设`}>
         <span className="text-xs text-(--muted-text)">预设</span>
-        {presetEntries.map(seconds => (
+        {presetEntries.map(preset => (
           <RemovableDurationButton
-            key={seconds}
-            removeLabel={`删除预设 ${label(seconds)}`}
+            key={preset.seconds}
+            details={optionsDetails(preset)}
+            removeLabel={`删除预设 ${label(preset.seconds)} ${powerLabel(preset.action, preset.force)}`}
             disabled={editing || !ready}
-            onSelect={() => onSelect(seconds)}
-            onRemove={() => void editCountdown({ action: 'removePreset', mode, seconds })}
+            onSelect={() => {
+              if (onScheduleOptionsSelect(preset)) {
+                onSelect(preset.seconds)
+              }
+            }}
+            onRemove={() => void editCountdown({ action: 'removePreset', mode, seconds: preset.seconds })}
           >
-            {label(seconds)}
+            {label(preset.seconds)}
           </RemovableDurationButton>
         ))}
         {presetEntries.length < 5 && (
@@ -95,6 +120,8 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
               if (open) {
                 setPresetDraft(emptyDuration)
                 setDay(0)
+                setPowerChoice('shutdown')
+                setSkipWhenBusy(false)
               }
             }}
             content={(
@@ -111,7 +138,8 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
                     setEditError(scheduled ? '请输入有效的预设时间' : '请输入有效的预设时长')
                     return
                   }
-                  void editCountdown({ action: 'addPreset', mode, seconds: seconds + day * 86400 })
+                  const preset = { seconds: seconds + day * 86400, ...powerChoices[powerChoice], skipWhenBusy }
+                  void editCountdown({ action: 'addPreset', mode, preset })
                 }}
               >
                 <div className="mb-3 flex gap-2">
@@ -145,6 +173,28 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
                     </label>
                   ))}
                 </div>
+                <div className="mb-3 flex flex-col gap-1 text-xs">
+                  <span>电源动作</span>
+                  <div className="flex items-center gap-3">
+                    <Select<PowerChoice>
+                      className="min-w-0 flex-1"
+                      size="small"
+                      aria-label="预设电源动作"
+                      value={powerChoice}
+                      onChange={setPowerChoice}
+                      getPopupContainer={trigger => trigger.parentElement!}
+                      options={(Object.keys(powerChoices) as PowerChoice[]).map(value => {
+                        const { action, force } = powerChoices[value]
+                        const disabled = !supportsPowerAction(action, capabilities)
+                        const label = powerLabel(action, force)
+                        return { value, label: disabled ? `${label}（设备不可用）` : label, disabled }
+                      })}
+                    />
+                    <Checkbox className="shrink-0 whitespace-nowrap" checked={skipWhenBusy} onChange={event => setSkipWhenBusy(event.target.checked)}>
+                      全屏时跳过
+                    </Checkbox>
+                  </div>
+                </div>
                 {editError && (
                   <div className="mb-3">
                     <Alert type="error" title={editError} />
@@ -164,16 +214,11 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
           {historyEntries.map(({ seconds, task }) => (
             <RemovableDurationButton
               key={seconds}
-              details={task ? (
-                <>
-                  <div>{powerLabel(task.action, task.force)}</div>
-                  {task.skipWhenBusy && <div>全屏时跳过</div>}
-                </>
-              ) : undefined}
-              removeLabel={`删除历史 ${scheduled ? label(seconds) : formatRemainingTime(seconds * 1000, 0)}`}
+              details={task ? optionsDetails(task) : undefined}
+              removeLabel={`删除历史 ${scheduled ? label(seconds) : historyDurationLabel(seconds)}${task ? ` ${powerLabel(task.action, task.force)}` : ''}`}
               disabled={editing || !ready}
               onSelect={() => {
-                if (!task || onHistorySelect(task)) {
+                if (!task || onScheduleOptionsSelect(task)) {
                   onSelect(seconds)
                 }
               }}

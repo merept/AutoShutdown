@@ -299,6 +299,34 @@ it('提交失败显示错误，不伪装为运行中', async () => {
   await user.click(await screen.findByRole('button', { name: '开始关机任务' }))
   expect(await screen.findByText('无法保存偏好')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '开始关机任务' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '设置' }))
+  expect(screen.queryByText('无法保存偏好')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '倒计时关机' }))
+  expect(screen.queryByText('无法保存偏好')).not.toBeInTheDocument()
+})
+
+it('切换页面关闭顶部任务警告，下一次任务警告仍会显示', async () => {
+  const missed = { status: 'missed', task: null, message: '睡眠期间已错过关机。' } as const
+  value.task = missed
+  let publish!: (snapshot: AppSnapshot) => void
+  api.onSnapshot = vi.fn(listener => {
+    publish = listener
+    return vi.fn()
+  })
+  const user = userEvent.setup()
+  render(<App />)
+  expect(await screen.findByText(missed.message)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '倒计时关机' }))
+  expect(screen.getByText(missed.message)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '定时关机' }))
+  expect(screen.queryByText(missed.message)).not.toBeInTheDocument()
+  act(() => publish({ ...value, preferences: { ...value.preferences } }))
+  await user.click(screen.getByRole('button', { name: '设置' }))
+  await user.click(screen.getByRole('button', { name: '倒计时关机' }))
+  expect(screen.queryByText(missed.message)).not.toBeInTheDocument()
+  act(() => publish({ ...value, task: { status: 'idle', task: null, message: null } }))
+  act(() => publish({ ...value, task: missed }))
+  expect(await screen.findByText(missed.message)).toBeVisible()
 })
 
 it('运行中可以取消，窗口按钮通过有限接口调用', async () => {
@@ -329,10 +357,14 @@ it('退出必须确认，组件卸载清理订阅', async () => {
 })
 
 it('定时预设按本地日期填入，过期提示在切页后清除', async () => {
-  value.preferences.datetimePresets = [0, 43200, 64800, 86400]
+  value.preferences.datetimePresets = [0, 43200, 64800, 86400].map(seconds => ({
+    seconds, action: 'shutdown', force: false, skipWhenBusy: false
+  }))
+  value.preferences.datetimePresets[3] = { seconds: 86400, action: 'restart', force: true, skipWhenBusy: true }
   const user = userEvent.setup()
   render(<App />)
   await user.click(screen.getByRole('button', { name: '定时关机' }))
+  expect(screen.getByRole('button', { name: '删除预设 今日 12:00 关机' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '明日 00:00' }))
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
@@ -342,6 +374,7 @@ it('定时预设按本地日期填入，过期提示在切页后清除', async (
     String(tomorrow.getDate()).padStart(2, '0')
   ].join('-')
   expect(screen.getByRole('textbox', { name: '关机日期和时间' })).toHaveValue(expected + ' 00:00:00')
+  expect(screen.getByRole('button', { name: '开始强制重启任务' })).toBeEnabled()
   expect(api.start).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '添加预设' }))
   expect(screen.getByRole('spinbutton', { name: '预设时' })).toHaveAttribute('aria-valuemax', '23')
@@ -364,6 +397,24 @@ it('定时预设按本地日期填入，过期提示在切页后清除', async (
   expect(screen.getByText(expired)).toBeVisible()
   await user.click(screen.getByRole('button', { name: '倒计时关机' }))
   expect(screen.queryByText(expired)).not.toBeInTheDocument()
+})
+
+it('倒计时预设回填时长和电源选项，默认预设恢复普通关机', async () => {
+  value.preferences.countdownPresets = [
+    { seconds: 1800, action: 'shutdown', force: false, skipWhenBusy: false },
+    { seconds: 420, action: 'restart', force: true, skipWhenBusy: true }
+  ]
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: '7 分钟' }))
+  expect(screen.getByRole('button', { name: '删除预设 7 分钟 强制重启' })).toBeInTheDocument()
+  expect(screen.getByRole('spinbutton', { name: '分钟' })).toHaveValue('7')
+  expect(screen.getByRole('button', { name: '开始强制重启任务' })).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: '更多关机选项' }))
+  expect(await screen.findByRole('checkbox', { name: '全屏时跳过强制重启' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: '30 分钟' }))
+  expect(screen.getByRole('button', { name: '开始关机任务' })).toBeEnabled()
+  expect(api.start).not.toHaveBeenCalled()
 })
 
 it('强制关机必须确认，即使普通关机提醒已关闭', async () => {
@@ -400,6 +451,7 @@ it('定时历史复用今日和明日格式并只填入表单', async () => {
   await user.click(screen.getByRole('button', { name: '定时关机' }))
   const history = within(await screen.findByRole('group', { name: '定时关机历史' }))
   expect(history.getByRole('button', { name: '今日 00:00' })).toBeVisible()
+  expect(history.getByRole('button', { name: '删除历史 今日 00:00' })).toBeInTheDocument()
   await user.click(history.getByRole('button', { name: '明日 23:59:59' }))
   expect((screen.getByRole('textbox', { name: '关机日期和时间' }) as HTMLInputElement).value).toMatch(/ 23:59:59$/)
   expect(api.start).not.toHaveBeenCalled()
@@ -410,6 +462,9 @@ it('选择强制重启历史会同步主按钮与全屏避让，并继续要求�
   const user = userEvent.setup()
   render(<App />)
   const entry = await screen.findByRole('button', { name: '00:20:00' })
+  const remove = screen.getByRole('button', { name: '删除历史 20 分钟 强制重启' })
+  await user.hover(remove)
+  expect((await screen.findByText('删除历史 20 分钟 强制重启')).closest('.ant-popover')).toBeInTheDocument()
   await user.hover(entry)
   expect((await screen.findByText('强制重启')).closest('.ant-popover')).toBeInTheDocument()
   await user.click(entry)

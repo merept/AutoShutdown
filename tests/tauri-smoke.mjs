@@ -12,7 +12,13 @@ await mkdir(output, { recursive: true })
 const profile = await mkdtemp(resolve('.test-tmp/webview2-'))
 const appDir = await mkdtemp(resolve('.test-tmp/tauri-install-layout-'))
 await cp(process.argv[2] ?? `${output}/preview`, appDir, { recursive: true })
-await writeFile(resolve(appDir, 'preferences.json'), '{}')
+const legacyCountdownPresets = [1800, 3600, 7200, 0, 0]
+const legacyDatetimePresets = [43200, 64800, 86400, -1, -1]
+const shutdownPreset = seconds => ({ seconds, action: 'shutdown', force: false, skipWhenBusy: false })
+await writeFile(resolve(appDir, 'preferences.json'), JSON.stringify({
+  countdownPresets: legacyCountdownPresets,
+  datetimePresets: legacyDatetimePresets
+}))
 const executable = resolve(appDir, 'AutoShutdown-preview.exe')
 const index = resolve(appDir, 'resources/frontend/index.html')
 const html = await readFile(index, 'utf8')
@@ -59,6 +65,9 @@ try {
   const findPage = () => context.pages().find(page => page.url().startsWith('http://tauri.localhost'))
   await expect.poll(findPage).toBeDefined()
   const page = findPage()
+  const migratedPreferences = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
+  assert.deepEqual(migratedPreferences.countdownPresets, legacyCountdownPresets.map(shutdownPreset))
+  assert.deepEqual(migratedPreferences.datetimePresets, legacyDatetimePresets.map(shutdownPreset))
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
 
@@ -195,11 +204,18 @@ try {
   await addPreset.click()
   await expect(presetMinutes).toBeVisible()
   await presetMinutes.fill('8')
+  await page.getByRole('combobox', { name: '预设电源动作' }).click()
+  await page.locator('.ant-select-item-option').getByText('强制重启', { exact: true }).click()
+  await page.getByRole('checkbox', { name: '全屏时跳过', exact: true }).check()
   await savePreset.click({ timeout: 5000 })
   await expect(button('8 分钟')).toBeVisible()
   await expect(addPreset).toHaveCount(0)
-  await button('删除预设 7 分钟').focus()
-  await button('删除预设 7 分钟').press('Enter')
+  await button('8 分钟').click()
+  await expect(button('开始强制重启任务')).toBeVisible()
+  await button('30 分钟').click()
+  await expect(button('开始关机任务')).toBeVisible()
+  await button('删除预设 7 分钟 关机').focus()
+  await button('删除预设 7 分钟 关机').press('Enter')
   await expect(addPreset).toBeVisible()
 
   const reminderOpened = context.waitForEvent('page')
@@ -241,9 +257,13 @@ try {
     { seconds: 29, action: 'shutdown', force: false, skipWhenBusy: false },
     { seconds: 1800, action: 'shutdown', force: false, skipWhenBusy: true }
   ])
-  assert.deepEqual(persisted.countdownPresets, [1800, 3600, 7200, 480, 0])
-  await button('删除历史 00:00:29').focus()
-  await button('删除历史 00:00:29').press('Enter')
+  assert.deepEqual(persisted.countdownPresets, [
+    ...[1800, 3600, 7200].map(shutdownPreset),
+    { seconds: 480, action: 'restart', force: true, skipWhenBusy: true },
+    shutdownPreset(0)
+  ])
+  await button('删除历史 29 秒 关机').focus()
+  await button('删除历史 29 秒 关机').press('Enter')
   await expect(button('00:00:29')).toHaveCount(0)
   await button('清空最近使用').click()
   await expect(page.getByRole('group', { name: '倒计时历史' })).toHaveCount(0)
@@ -281,9 +301,31 @@ try {
   await expect(page.locator('.time-card .ant-picker')).toHaveCSS('box-shadow', 'none')
   await capture('preview-datetime-focus')
   await dateInput.press('Escape')
+  const recordAlertEntry = () => page.evaluate(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (keyframes, options) {
+      const animation = animate.call(this, keyframes, options)
+      if (this.classList.contains('page-alert')) {
+        window.alertEntry = { keyframes: animation.effect.getKeyframes(), timing: animation.effect.getTiming() }
+        Element.prototype.animate = animate
+      }
+      return animation
+    }
+  })
+  await recordAlertEntry()
   await button('开始关机任务').click()
   const invalidDate = page.getByRole('alert').filter({ hasText: '请选择晚于当前时间的关机日期和时间' })
   await expect(invalidDate).toBeVisible()
+  const { keyframes, timing } = await page.evaluate(() => window.alertEntry)
+  assert.equal(timing.direction, 'reverse')
+  assert.equal(timing.duration, 300)
+  assert.equal(keyframes[0].opacity, '1')
+  assert.equal(keyframes[1].opacity, '0')
+  for (const property of ['maxHeight', 'paddingTop', 'paddingBottom', 'marginBottom']) {
+    assert.ok(Number.parseFloat(keyframes[0][property]) > 0)
+    assert.equal(keyframes[1][property], '0px')
+  }
+  await invalidDate.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
   const alertBounds = await invalidDate.boundingBox()
   const formBounds = await page.locator('.mode-panel').boundingBox()
   assert.equal(formBounds.y - (alertBounds.y + alertBounds.height), 20)
@@ -310,14 +352,20 @@ try {
   for (const [unit, value] of [['时', '23'], ['分', '59'], ['秒', '59']]) {
     await page.getByRole('spinbutton', { name: `预设${unit}` }).fill(value)
   }
+  await page.getByRole('combobox', { name: '预设电源动作' }).click()
+  await page.locator('.ant-select-item-option').getByText('重启', { exact: true }).click()
   await savePreset.click()
   await expect(addPreset).toHaveCount(0)
   await button('明日 23:59:59').click()
   await expect(dateInput).toHaveValue(/ 23:59:59$/)
+  await expect(button('开始重启任务')).toBeVisible()
   const storedPresets = JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8'))
-  assert.deepEqual(storedPresets.datetimePresets, [43200, 64800, 86400, 0, 172799])
-  assert.deepEqual(storedPresets.countdownPresets, [1800, 3600, 7200, 480, 0])
-  await button('删除预设 今日 00:00').press('Enter')
+  assert.deepEqual(storedPresets.datetimePresets, [
+    ...[43200, 64800, 86400, 0].map(shutdownPreset),
+    { ...shutdownPreset(172799), action: 'restart' }
+  ])
+  assert.deepEqual(storedPresets.countdownPresets, persisted.countdownPresets)
+  await button('删除预设 今日 00:00 关机').press('Enter')
   await expect(addPreset).toBeVisible()
 
   const simulated = await page.evaluate(() => window.shutdownApp.start({ mode: 'datetime', targetAt: Date.now() + 1200 }, false))
@@ -377,9 +425,13 @@ try {
   assert.equal(sleeping.ok, true, JSON.stringify(sleeping))
   await delay(1000)
   assert.equal((await snapshot()).value.task.status, 'running')
+  await recordAlertEntry()
   sendWindowMessage(0x218, 18)
-  await expect(page.getByText('电脑睡眠期间已错过关机时间，任务已取消。')).toBeVisible()
+  const missedWarning = page.getByText('电脑睡眠期间已错过关机时间，任务已取消。')
+  await expect(missedWarning).toBeVisible()
+  assert.equal(await page.evaluate(() => window.alertEntry.timing.direction), 'reverse')
   await button('设置').click()
+  await expect(missedWarning).toHaveCount(0)
   const recovery = mode => page.evaluate(mode => window.shutdownApp.setSleepRecovery({ mode, delayMinutes: 1 }), mode)
   assert.equal((await recovery('delay')).ok, true)
   await expect(page.getByRole('radio', { name: '恢复后延迟执行' })).toBeChecked()

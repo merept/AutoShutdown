@@ -8,7 +8,7 @@ import { useState } from 'react'
 import HoverPopover from './HoverPopover'
 import SchedulePresets, { durationFields } from './SchedulePresets'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
-import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, RecentTask, Result, ScheduleRequest } from '../../../shared/contracts'
+import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
 import { durationInSeconds, formatRemainingTime, formatShutdownTime, type Duration } from '../utils/scheduleTime'
 
 const powerIcons = {
@@ -24,10 +24,10 @@ type SchedulePanelProps = {
   mode: ScheduleRequest['mode']
   duration: Duration
   history?: HistoryEntry[]
-  presets?: number[]
+  presets?: SavedSchedule[]
   onCountdownEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
   onDurationSelect: (value: Duration) => void
-  onHistorySelect: (task: RecentTask) => boolean
+  onScheduleOptionsSelect: (task: SavedSchedule) => boolean
   date: Dayjs | null
   now: number
   taskActive: boolean
@@ -51,7 +51,7 @@ type SchedulePanelProps = {
 
 export default function SchedulePanel({
   mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
-  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect, onHistorySelect
+  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect, onScheduleOptionsSelect
 }: SchedulePanelProps) {
   const [optionsOpen, setOptionsOpen] = useState(false)
   const selected = powerChoices[choice]
@@ -171,7 +171,8 @@ export default function SchedulePanel({
               ready={ready}
               onEdit={onCountdownEdit}
               onSelect={selectPreset}
-              onHistorySelect={onHistorySelect}
+              onScheduleOptionsSelect={onScheduleOptionsSelect}
+              capabilities={capabilities}
             />
           </div>
           <div className="mb-5 flex items-center gap-2 text-xs text-(--muted-text)">

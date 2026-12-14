@@ -30,7 +30,7 @@ button, input {
   min-height: 100%;
   padding: 28px clamp(20px, 4vw, 36px) 22px;
 }
-.main-content > .ant-alert {
+.main-content > .page-alert {
   margin-bottom: 20px;
 }
 

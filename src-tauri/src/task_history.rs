@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[serde(untagged)]
 pub enum HistoryEntry {
     Time(i64),
-    Task(RecentTask),
+    Task(SavedSchedule),
 }
 
 impl HistoryEntry {
@@ -19,14 +19,20 @@ impl HistoryEntry {
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RecentTask {
+pub struct SavedSchedule {
     pub seconds: i64,
     pub action: PowerAction,
     pub force: bool,
     pub skip_when_busy: bool,
 }
 
-pub fn remember(entries: &mut [HistoryEntry; 5], task: RecentTask, empty: i64) {
+impl SavedSchedule {
+    pub const fn shutdown(seconds: i64) -> Self {
+        Self { seconds, action: PowerAction::Shutdown, force: false, skip_when_busy: false }
+    }
+}
+
+pub fn remember(entries: &mut [HistoryEntry; 5], task: SavedSchedule, empty: i64) {
     remove(entries, task.seconds, empty);
     entries.rotate_right(1);
     entries[0] = HistoryEntry::Task(task);
