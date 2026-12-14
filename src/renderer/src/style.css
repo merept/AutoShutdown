@@ -7,3 +7,23 @@
 @import './styles/settings.css';
 @import './styles/title-bar.css';
 @import './styles/schedule.css';
+
+.release-notes code,
+.release-notes pre {
+  font-family: Consolas, 'Cascadia Mono', ui-monospace, monospace;
+}
+
+.release-notes pre,
+.release-notes :not(pre) > code {
+  background-color: rgb(128 128 128 / 16%);
+  border-radius: 4px;
+}
+
+.release-notes :not(pre) > code {
+  padding: 1px 4px;
+}
+
+.release-notes pre {
+  overflow-x: auto;
+  padding: 8px 10px;
+}

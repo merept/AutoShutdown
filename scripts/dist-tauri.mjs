@@ -43,7 +43,7 @@ const notesPath = process.argv[notesFlag + 1]
 if (notesFlag !== -1 && (!signed || !notesPath || notesPath.startsWith('--'))) {
   throw new Error('Use --notes-file <path> with --signed.')
 }
-const notes = notesFlag === -1 ? '' : readFileSync(notesPath, 'utf8').trim()
+const notes = notesFlag === -1 ? '' : readFileSync(notesPath, 'utf8')
 const installerDir = signed ? `${output}/signed/${version}` : output
 const installer = `${productName}_${version}_x64_setup.exe`
 const offlineInstaller = `${productName}_${version}_x64_WebView2_setup.exe`

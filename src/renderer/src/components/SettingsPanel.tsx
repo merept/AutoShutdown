@@ -2,11 +2,8 @@ import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select } from '
 import { useState, type Ref } from 'react'
 import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
-import releaseNotes from '../../../../RELEASE.txt?raw'
-
-const releaseItems = releaseNotes.split(/\r?\n/)
-  .map(line => line.trim().replace(/^•\s*/, ''))
-  .filter(Boolean)
+import releaseNotes from '../../../../RELEASE.md?raw'
+import ReleaseNotes from './ReleaseNotes'
 
 const themeOptions: { label: string; value: AppTheme }[] = [
   { value: 'system', label: '跟随系统' },
@@ -171,10 +168,8 @@ export default function SettingsPanel({
         onCancel={() => setReleaseNotesOpen(false)}
         footer={<Button type="primary" onClick={() => setReleaseNotesOpen(false)}>关闭</Button>}
       >
-        {releaseItems.length > 0 ? (
-          <ul tabIndex={0} className="max-h-56 list-disc space-y-2 overflow-y-auto wrap-anywhere pl-5">
-            {releaseItems.map((item, index) => <li key={index}>{item}</li>)}
-          </ul>
+        {releaseNotes.trim() ? (
+          <ReleaseNotes notes={releaseNotes} />
         ) : <p>此版本暂无更新日志。</p>}
       </Modal>
     </section>

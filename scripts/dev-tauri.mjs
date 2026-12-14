@@ -54,10 +54,10 @@ let updateServer
 if (mockUpdate) {
   const version = '1.0.0'
   const notes = [
-    '• 优化启动时的更新检查体验。',
-    '• 修复从系统托盘恢复窗口时偶尔无法显示的问题。',
-    '• 调整深色模式下设置页的文字对比度。',
-    '• 完善关机任务运行期间的提示。'
+    '- 优化启动时的更新检查体验。',
+    '- 修复从系统托盘恢复窗口时偶尔无法显示的问题。',
+    '- 调整深色模式下设置页的文字对比度。',
+    '- 完善关机任务运行期间的提示。'
   ].join('\n')
   const name = 'AutoShutdown_1.0.0_x64_setup.exe'
   const source = [resolve('release/tauri/signed', version, name), resolve('release/tauri', name)].find(existsSync)

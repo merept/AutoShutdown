@@ -7,7 +7,7 @@ import { ConfigProvider } from 'antd'
 import App from '../src/renderer/src/App'
 import type { AppSnapshot, ShutdownAppAPI } from '../src/shared/contracts'
 import { version } from '../package.json'
-import releaseNotes from '../RELEASE.txt?raw'
+import releaseNotes from '../RELEASE.md?raw'
 let api: ShutdownAppAPI
 let value: AppSnapshot
 let exitListener: () => void
@@ -97,9 +97,8 @@ it('可离线查看当前版本的更新日志', async () => {
   await user.click(await screen.findByRole('button', { name: '设置' }))
   await user.click(screen.getByRole('button', { name: '查看更新日志' }))
   const dialog = within(await screen.findByRole('dialog', { name: `版本 ${version} 更新日志` }))
-  const items = releaseNotes.trim().split(/\r?\n/).filter(line => line.trim())
+  const items = releaseNotes.match(/^- .+/gm) ?? []
   expect(dialog.getAllByRole('listitem')).toHaveLength(items.length)
-  expect(dialog.getByText(items[0].replace(/^•\s*/, ''))).toBeInTheDocument()
   expect(api.updates!.check).not.toHaveBeenCalled()
   await user.click(dialog.getByText(/^关\s*闭$/))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: `版本 ${version} 更新日志` })).not.toBeInTheDocument())
@@ -113,7 +112,11 @@ it('手动检查在弹窗显示更新说明，并按版本号请求安装', asyn
   await user.click(screen.getByRole('button', { name: '设置' }))
   await user.click(screen.getByRole('button', { name: '检查更新' }))
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
-  expect(prompt.getByRole('region', { name: '更新内容' })).toHaveTextContent(notes, { normalizeWhitespace: false })
+  const list = within(prompt.getByRole('region', { name: '更新内容' })).getByRole('list')
+  expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    '修复窗口恢复问题',
+    '优化更新检查'
+  ])
   await user.click(prompt.getByRole('button', { name: '下载并安装' }))
   expect(api.updates.install).toHaveBeenCalledWith('1.0.0', expect.any(Function))
 })
@@ -164,10 +167,12 @@ it.each([null, ' \n '])('启动检查兼容无有效更新说明的清单（%j�
 it('启动检查发现新版本时显示说明，并在有关机任务时禁用安装', async () => {
   value.preferences.checkForUpdatesOnStartup = true
   value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
-  vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: '优化更新检查' } })
+  vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: '- **优化**更新检查' } })
   render(<App />)
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
-  expect(prompt.getByRole('region', { name: '更新内容' })).toHaveTextContent('优化更新检查')
+  const item = within(prompt.getByRole('region', { name: '更新内容' })).getByRole('listitem')
+  expect(item).toHaveTextContent('优化更新检查')
+  expect(within(item).getByRole('strong')).toHaveTextContent('优化')
   expect(prompt.getByRole('button', { name: '下载并安装' })).toBeDisabled()
 })
 

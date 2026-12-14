@@ -7,6 +7,7 @@ import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerA
 import AppDialogs from './components/AppDialogs'
 import { call } from './tauri'
 import SchedulePanel from './components/SchedulePanel'
+import ReleaseNotes from './components/ReleaseNotes'
 import SettingsPanel from './components/SettingsPanel'
 import Sidebar from './components/Sidebar'
 import TitleBar from './components/TitleBar'
@@ -366,7 +367,7 @@ export default function App() {
   const targetAt = activeTask?.task?.targetAt
   const selectedTheme = snapshot?.preferences.appTheme ?? 'system'
   const dark = selectedTheme === 'system' ? systemDark : selectedTheme === 'dark'
-  const updateNotes = availableUpdate?.notes?.trim()
+  const updateNotes = availableUpdate?.notes
 
   async function installUpdate() {
     if (!updates || !availableUpdate || taskActive || updateProgress) return
@@ -575,10 +576,10 @@ export default function App() {
           onCancel={() => setAvailableUpdate(null)}
           onOk={() => void installUpdate()}
         >
-          {updateNotes && (
+          {updateNotes?.trim() && (
             <section aria-labelledby="update-notes-title" className="mb-4">
               <h3 id="update-notes-title" className="mb-1 font-semibold">更新内容</h3>
-              <p tabIndex={0} className="max-h-56 overflow-y-auto whitespace-pre-wrap wrap-anywhere">{updateNotes}</p>
+              <ReleaseNotes notes={updateNotes} />
             </section>
           )}
           <p>{taskActive ? '请在关机任务结束后再安装更新。' : '安装时 AutoShutdown 会退出，更新完成后会重新打开。'}</p>
