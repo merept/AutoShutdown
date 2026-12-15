@@ -1,4 +1,5 @@
-import { BlockOutlined, BorderOutlined, ClockCircleFilled, CloseOutlined, MinusOutlined } from '@ant-design/icons'
+import { BlockOutlined, BorderOutlined, ClockCircleFilled, CloseOutlined, MinusOutlined, UserOutlined } from '@ant-design/icons'
+import type { ReactNode } from 'react'
 import HoverPopover from './HoverPopover'
 import type { WindowState } from '../../../shared/contracts'
 
@@ -6,10 +7,12 @@ type TitleBarProps = {
   state?: WindowState
   onError?: (message: string) => void
   title?: string
+  brandIcon?: ReactNode
+  onRemoteControl?: () => void
   onClose: () => void
 }
 
-export default function TitleBar({ state, onError, onClose, title = '自动关机' }: TitleBarProps) {
+export default function TitleBar({ state, onError, onClose, title = '自动关机', brandIcon, onRemoteControl }: TitleBarProps) {
   const maximizeLabel = state?.maximized ? '还原' : '最大化'
 
   async function action(value: 'minimize' | 'toggleMaximize') {
@@ -26,10 +29,17 @@ export default function TitleBar({ state, onError, onClose, title = '自动关�
   return (
     <header data-tauri-drag-region className="titlebar flex shrink-0 items-center justify-between">
       <div data-tauri-drag-region className="titlebar-brand flex items-center gap-2.5 pl-5">
-        <ClockCircleFilled className="text-lg text-[#1677ff]" />
+        {brandIcon ?? <ClockCircleFilled className="text-lg text-[#1677ff]" />}
         <span className="text-sm font-semibold text-(--brand-text)">{title}</span>
       </div>
       <div className="flex h-full items-center">
+        {onRemoteControl && (
+          <HoverPopover content="远程控制" placement="bottom">
+            <button type="button" className="window-button" aria-label="远程控制" onClick={onRemoteControl}>
+              <UserOutlined />
+            </button>
+          </HoverPopover>
+        )}
         {state && (
           <>
             <HoverPopover content="最小化" placement="bottom">

@@ -2,15 +2,21 @@ services:
   server:
     image: maven:3.9-eclipse-temurin-21
     working_dir: /workspace
+    environment:
+      REMOTE_DATA: /data
+      SERVER_ADDRESS: 0.0.0.0
     command: ["mvn", "spring-boot:run"]
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./server:/workspace
       - maven-cache:/root/.m2
+      - remote-data:/data
   web:
     image: node:22
     working_dir: /workspace
+    environment:
+      REMOTE_API_TARGET: http://server:8080
     command: ["sh", "-c", "npm ci && npm run dev -- --host 0.0.0.0"]
     ports:
       - "127.0.0.1:5173:5173"
@@ -20,4 +26,5 @@ services:
 
 volumes:
   maven-cache:
+  remote-data:
   web-dependencies:

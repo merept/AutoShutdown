@@ -1,0 +1,54 @@
+.remote-window {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.remote-window-content {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px 18px 20px;
+  overflow: auto;
+}
+
+.remote-window-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.remote-window .remote-connection-icon {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent-text) 13%, transparent);
+}
+
+.remote-pin {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-text) 8%, transparent);
+}
+
+.remote-pin .remote-pin-value {
+  font-size: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+}
+
+.remote-pair-request + .remote-pair-request {
+  margin-top: 8px;
+}
+
+.remote-controller-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

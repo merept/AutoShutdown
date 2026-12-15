@@ -3,6 +3,7 @@
 mod frontend;
 use auto_shutdown::{cli, scheduler};
 mod reminders;
+mod remote_window;
 mod task_history;
 mod updates;
 mod window_placement;
@@ -346,6 +347,7 @@ fn publish(app: &AppHandle) -> AppSnapshot {
     }
     let _ = app.emit_to("main", "app:snapshot-changed", &value);
     let _ = app.emit_to("shutdown-reminder", "app:snapshot-changed", &value);
+    let _ = app.emit_to(remote_window::LABEL, "app:snapshot-changed", &value);
     value
 }
 
@@ -449,6 +451,67 @@ fn start_task(
 fn cancel(app: AppHandle) -> Result<TaskSnapshot, String> {
     cancel_task(&app, None, false).map_err(|(_, message)| message)?;
     Ok(publish(&app).task)
+}
+
+#[tauri::command]
+fn remote_device_identity(app: AppHandle, device_id: String, token: String) -> Result<serde_json::Value, String> {
+    if !cfg!(debug_assertions) || cfg!(feature = "real-shutdown") {
+        return Err("首期远程控制仅支持模拟关机预览。".into());
+    }
+    let desktop = app.state::<Desktop>();
+    let _state = desktop.state.lock().unwrap();
+    let path = desktop.preferences_path.with_file_name("remote-device.json");
+    match fs::read(&path) {
+        Ok(contents) => return serde_json::from_slice(&contents).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    let identity = serde_json::json!({ "deviceId": device_id, "token": token });
+    let temporary = path.with_extension("tmp");
+    fs::create_dir_all(path.parent().ok_or("找不到设备凭据目录。")?).map_err(|error| error.to_string())?;
+    fs::write(&temporary, identity.to_string()).map_err(|error| error.to_string())?;
+    fs::rename(temporary, path).map_err(|error| error.to_string())?;
+    Ok(identity)
+}
+
+#[tauri::command]
+fn remote_control_command(
+    app: AppHandle,
+    expires_at: i64,
+    request: serde_json::Value,
+) -> Result<TaskSnapshot, String> {
+    if !cfg!(debug_assertions) || cfg!(feature = "real-shutdown") {
+        return Err("首期远程控制仅支持模拟关机预览。".into());
+    }
+    if expires_at <= now() {
+        return Err("命令已过期。".into());
+    }
+    let kind = request["kind"].as_str().unwrap_or_default();
+    if kind == "cancel" {
+        let id = request["taskId"].as_str().filter(|value| !value.is_empty())
+            .ok_or("缺少任务 ID。")?;
+        cancel_task(&app, Some(id), true).map_err(|(_, message)| message)?;
+        return Ok(publish(&app).task);
+    }
+    let schedule = match kind {
+        "immediate" => ScheduleRequest::Countdown { hours: 0, minutes: 0, seconds: 1 },
+        "countdown" => {
+            let seconds = request["seconds"].as_i64().filter(|value| (1..=604_800).contains(value))
+                .ok_or("请输入 1 到 604800 秒。")?;
+            ScheduleRequest::Countdown { hours: seconds / 3600, minutes: seconds / 60 % 60, seconds: seconds % 60 }
+        }
+        "datetime" => {
+            let local = request["localTime"].as_str().ok_or("缺少设备本地时间。")?;
+            let local = chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M")
+                .map_err(|_| "设备本地时间格式无效。")?;
+            let target = Local.from_local_datetime(&local).single()
+                .ok_or("该设备本地时间不存在或存在歧义。")?;
+            ScheduleRequest::Datetime { target_at: target.timestamp_millis() }
+        }
+        _ => return Err("未知的远控命令。".into()),
+    };
+    start_task(&app, schedule, (PowerAction::Shutdown, false), false, false)
+        .map_err(|(_, message)| message)
 }
 
 fn cancel_task(app: &AppHandle, id: Option<&str>, require_task: bool) -> Result<Option<scheduler::Task>, (&'static str, String)> {
@@ -1019,6 +1082,10 @@ fn main() {
             snapshot,
             start,
             cancel,
+            remote_device_identity,
+            remote_control_command,
+            remote_window::open_remote_window,
+            remote_window::hide_remote_window,
             restore_warning,
             edit_countdown,
             save_countdown_draft,
