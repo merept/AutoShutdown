@@ -1,0 +1,6 @@
+[submodule "remote-control-server"]
+	path = remote-control/server
+	url = https://github.com/merept/AutoShotdownRemoteServer.git
+[submodule "remote-control-web"]
+	path = remote-control/web
+	url = https://github.com/merept/AutoShotdownRemoteWeb.git

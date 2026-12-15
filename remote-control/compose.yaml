@@ -1,0 +1,23 @@
+services:
+  server:
+    image: maven:3.9-eclipse-temurin-21
+    working_dir: /workspace
+    command: ["mvn", "spring-boot:run"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./server:/workspace
+      - maven-cache:/root/.m2
+  web:
+    image: node:22
+    working_dir: /workspace
+    command: ["sh", "-c", "npm ci && npm run dev -- --host 0.0.0.0"]
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./web:/workspace
+      - web-dependencies:/workspace/node_modules
+
+volumes:
+  maven-cache:
+  web-dependencies:
