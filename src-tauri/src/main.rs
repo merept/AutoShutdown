@@ -423,8 +423,7 @@ fn start_task(
             Local.timestamp_millis_opt(target_at).single(),
         ) {
             let days = (target.date_naive() - start.date_naive()).num_days();
-            if days >= 0 {
-                let seconds = days * 86_400 + i64::from(target.num_seconds_from_midnight());
+            if let Some(seconds) = task_history::datetime_history_seconds(days, target.num_seconds_from_midnight()) {
                 task_history::remember(&mut preferences.datetime_history, recent(seconds), -1);
             }
         }
@@ -502,7 +501,8 @@ fn remote_control_command(
         }
         "datetime" => {
             let local = request["localTime"].as_str().ok_or("缺少设备本地时间。")?;
-            let local = chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M")
+            let local = chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M:%S")
+                .or_else(|_| chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M"))
                 .map_err(|_| "设备本地时间格式无效。")?;
             let target = Local.from_local_datetime(&local).single()
                 .ok_or("该设备本地时间不存在或存在歧义。")?;
@@ -510,7 +510,19 @@ fn remote_control_command(
         }
         _ => return Err("未知的远控命令。".into()),
     };
-    start_task(&app, schedule, (PowerAction::Shutdown, false), false, false)
+    #[derive(Default, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct RemotePowerOptions {
+        action: PowerAction,
+        force: bool,
+        skip_when_busy: bool,
+    }
+    let options: RemotePowerOptions = serde_json::from_value(request)
+        .map_err(|_| "无效的电源选项。")?;
+    if options.force && options.action.suspends() {
+        return Err("睡眠和休眠不支持强制执行。".into());
+    }
+    start_task(&app, schedule, (options.action, options.force), false, options.skip_when_busy)
         .map_err(|(_, message)| message)
 }
 

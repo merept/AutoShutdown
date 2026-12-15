@@ -38,6 +38,10 @@ pub fn remember(entries: &mut [HistoryEntry; 5], task: SavedSchedule, empty: i64
     entries[0] = HistoryEntry::Task(task);
 }
 
+pub fn datetime_history_seconds(days: i64, seconds_since_midnight: u32) -> Option<i64> {
+    (0..=1).contains(&days).then(|| days * 86_400 + i64::from(seconds_since_midnight))
+}
+
 pub fn remove(entries: &mut [HistoryEntry; 5], seconds: i64, empty: i64) {
     if let Some(index) = entries
         .iter()
@@ -46,4 +50,12 @@ pub fn remove(entries: &mut [HistoryEntry; 5], seconds: i64, empty: i64) {
         entries[index..].rotate_left(1);
         entries[4] = HistoryEntry::Time(empty);
     }
+}
+
+#[test]
+fn datetime_history_stops_at_the_end_of_tomorrow() {
+    assert_eq!(datetime_history_seconds(0, 0), Some(0));
+    assert_eq!(datetime_history_seconds(1, 86_399), Some(172_799));
+    assert_eq!(datetime_history_seconds(2, 0), None);
+    assert_eq!(datetime_history_seconds(-1, 0), None);
 }

@@ -73,6 +73,7 @@ export default function RemoteControlPanel() {
         id,
         snapshot: {
           task: snapshot.task,
+          powerCapabilities: snapshot.powerCapabilities,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           countdownPresets, countdownHistory, datetimePresets, datetimeHistory,
         },

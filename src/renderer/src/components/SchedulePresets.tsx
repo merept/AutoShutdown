@@ -46,10 +46,10 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
   const modeLabel = scheduled ? '定时关机' : '倒计时'
   const defaultTimes = scheduled ? [43200, 64800, 86400] : [1800, 3600, 7200]
   const presetEntries = (presets ?? defaultTimes.map(seconds => ({ seconds, ...powerChoices.shutdown, skipWhenBusy: false })))
-    .filter(({ seconds }) => scheduled ? seconds >= 0 : seconds > 0)
+    .filter(({ seconds }) => scheduled ? seconds >= 0 && seconds < 172800 : seconds > 0)
   const historyEntries = (history ?? [])
     .map(entry => typeof entry === 'number' ? { seconds: entry, task: null } : { seconds: entry.seconds, task: entry })
-    .filter(({ seconds }) => scheduled ? seconds >= 0 : seconds > 0)
+    .filter(({ seconds }) => scheduled ? seconds >= 0 && seconds < 172800 : seconds > 0)
 
   function optionsDetails(task: SavedSchedule) {
     return (
@@ -64,7 +64,7 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
     if (scheduled) {
       const time = formatRemainingTime((seconds % 86400) * 1000, 0)
       const days = Math.floor(seconds / 86400)
-      const dayLabel = days === 0 ? '今日' : days === 1 ? '明日' : `${days} 天后`
+      const dayLabel = days === 0 ? '今日' : '明日'
       return `${dayLabel} ${seconds % 60 === 0 ? time.slice(0, 5) : time}`
     }
     if (seconds % 3600 === 0) return `${seconds / 3600} 小时`

@@ -5,7 +5,7 @@ import { Alert, Button, ConfigProvider, Dropdown, Space, theme } from 'antd'
 import { invoke } from '@tauri-apps/api/core'
 import type { AppSnapshot } from '../../shared/contracts'
 import TitleBar from './components/TitleBar'
-import { formatRemainingTime } from './utils/scheduleTime'
+import RemainingTime from './components/RemainingTime'
 
 export default function ReminderWindow() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null)
@@ -68,7 +68,7 @@ export default function ReminderWindow() {
           <div className="time-card px-4 py-4">
             <h1 className="m-0 text-xs font-medium text-(--muted-text)">距离{shutdown}还有</h1>
             <div className="countdown mt-2 text-4xl font-semibold text-(--accent-text)">
-              {task ? formatRemainingTime(task.targetAt, now) : '00:00:00'}
+              {task ? <RemainingTime targetAt={task.targetAt} now={now} /> : '00:00:00'}
             </div>
           </div>
           <p>{task?.force ? '请立即保存工作。' : '请保存工作。'}关闭此窗口后，{shutdown}任务会继续。</p>

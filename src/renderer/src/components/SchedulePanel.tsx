@@ -6,10 +6,11 @@ import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Tag } from 
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import HoverPopover from './HoverPopover'
+import RemainingTime from './RemainingTime'
 import SchedulePresets, { durationFields } from './SchedulePresets'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
 import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
-import { durationInSeconds, formatRemainingTime, formatShutdownTime, type Duration } from '../utils/scheduleTime'
+import { durationInSeconds, formatShutdownTime, type Duration } from '../utils/scheduleTime'
 
 const powerIcons = {
   shutdown: PoweroffOutlined,
@@ -96,7 +97,7 @@ export default function SchedulePanel({
           <div className="time-card my-4 py-7 text-center">
             <div className="text-xs text-(--muted-text)">{executing ? `请等待 Windows 完成${shutdown}` : `距离${shutdown}还有`}</div>
             <div className="countdown mt-3 text-[52px] font-semibold tracking-tight text-(--accent-text)">
-              {executing ? `正在${shutdown}` : formatRemainingTime(targetAt!, now)}
+              {executing ? `正在${shutdown}` : <RemainingTime targetAt={targetAt!} now={now} />}
             </div>
             <div className="mt-2 text-sm text-(--secondary-text)">{targetAt && formatShutdownTime(targetAt)}</div>
           </div>
