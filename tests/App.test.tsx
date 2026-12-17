@@ -28,6 +28,8 @@ beforeEach(() => {
     cancel: vi.fn(async () => ({ ok: true as const, value: value.task })),
     restoreWarning: vi.fn(async () => ({ ok: true as const, value: { ...value.preferences, skipWarning: false } })),
     setCloseBehavior: vi.fn(async behavior => ({ ok: true as const, value: { ...value.preferences, closeBehavior: behavior } })),
+    setSidebarMode: vi.fn(async sidebarMode => ({ ok: true as const, value: { ...value.preferences, sidebarMode } })),
+    setWindowMaterial: vi.fn(async windowMaterial => ({ ok: true as const, value: { ...value.preferences, windowMaterial } })),
     setAppTheme: vi.fn(async theme => ({ ok: true as const, value: { ...value.preferences, appTheme: theme } })),
     setSleepRecovery: vi.fn(async sleepRecovery => ({ ok: true as const, value: { ...value.preferences, sleepRecovery } })),
     windowAction: vi.fn(async () => ({ ok: true as const, value: { maximized: false } })),
@@ -70,6 +72,60 @@ it('勾选全屏避让后将选项传给本次任务', async () => {
   await userEvent.click(screen.getByRole('button', { name: '倒计时关机' }))
   await userEvent.click(screen.getByRole('button', { name: '开始关机任务' }))
   expect(api.start).toHaveBeenCalledWith({ mode: 'countdown', hours: 0, minutes: 30, seconds: 0 }, true, false, true)
+})
+
+it('从设置切换纯色和亚克力窗口材质', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<App />)
+  const shell = container.querySelector('.app-shell')
+  await user.click(await screen.findByRole('button', { name: '设置' }))
+  const selector = screen.getByRole('combobox', { name: '窗口材质' })
+  expect(shell).toHaveAttribute('data-window-material', 'solid')
+
+  await user.click(selector)
+  await user.click(await screen.findByText('亚克力', { selector: '.ant-select-item-option-content' }))
+  expect(api.setWindowMaterial).toHaveBeenCalledWith('acrylic')
+  await waitFor(() => expect(shell).toHaveAttribute('data-window-material', 'acrylic'))
+
+  await user.click(selector)
+  await user.click(await screen.findByText('纯色', { selector: '.ant-select-item-option-content' }))
+  expect(api.setWindowMaterial).toHaveBeenCalledWith('solid')
+  await waitFor(() => expect(shell).toHaveAttribute('data-window-material', 'solid'))
+})
+
+it('从侧栏顶部切换折叠并通过图标导航', async () => {
+  let finishSave = () => {}
+  vi.mocked(api.setSidebarMode).mockImplementationOnce(sidebarMode => new Promise(resolve => {
+    finishSave = () => resolve({ ok: true, value: { ...value.preferences, sidebarMode } })
+  }))
+  const user = userEvent.setup()
+  const { container } = render(<App />)
+  const sidebar = await screen.findByRole('complementary', { name: '侧栏' })
+  const toggle = within(sidebar).getByRole('button', { name: '折叠侧栏' })
+  expect(within(sidebar).getAllByRole('button')[0]).toBe(toggle)
+  await user.click(toggle)
+  expect(api.setSidebarMode).toHaveBeenCalledWith('collapsed')
+  const layout = container.querySelector('.app-layout')
+  expect(layout).toHaveAttribute('data-sidebar-collapsed', 'true')
+  const schedule = within(sidebar).getByRole('button', { name: '定时关机' })
+  expect(schedule).toBeEnabled()
+  await user.click(schedule)
+  expect(schedule).toHaveAttribute('aria-pressed', 'true')
+
+  await user.click(screen.getByRole('button', { name: '展开侧栏' }))
+  expect(layout).toHaveAttribute('data-sidebar-collapsed', 'false')
+  expect(api.setSidebarMode).toHaveBeenCalledTimes(1)
+  await act(async () => finishSave())
+  expect(api.setSidebarMode).toHaveBeenLastCalledWith('expanded')
+  expect(layout).toHaveAttribute('data-sidebar-collapsed', 'false')
+  expect(within(sidebar).getByRole('button', { name: '折叠侧栏' })).toBeVisible()
+})
+
+it('启动时恢复保存的折叠状态', async () => {
+  value.preferences.sidebarMode = 'collapsed'
+  const { container } = render(<App />)
+  expect(await screen.findByRole('button', { name: '展开侧栏' })).toHaveAttribute('aria-expanded', 'false')
+  expect(container.querySelector('.app-layout')).toHaveAttribute('data-sidebar-collapsed', 'true')
 })
 
 it('在设置页提供三种睡眠恢复策略', async () => {

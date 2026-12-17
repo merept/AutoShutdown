@@ -15,6 +15,7 @@ export default function ReminderWindow() {
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const task = snapshot?.task.status === 'running' ? snapshot.task.task : null
   const appTheme = snapshot?.preferences.appTheme ?? 'system'
+  const material = snapshot?.preferences.windowMaterial ?? 'solid'
   const dark = appTheme === 'dark' || (appTheme === 'system' && systemDark)
 
   useEffect(() => {
@@ -60,7 +61,8 @@ export default function ReminderWindow() {
   const disabled = !task || now >= task.targetAt || busy
   return (
     <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
-      <div className="app-shell reminder-shell flex flex-col" data-app-theme={dark ? 'dark' : 'light'}>
+      <div className="app-shell reminder-shell flex flex-col" data-app-theme={dark ? 'dark' : 'light'}
+        data-window-material={material} data-popup-material={material}>
         <TitleBar title={`即将${shutdown}`} onClose={() => void invoke('dismiss_reminder').catch(() => {
           setError('无法关闭提醒窗口，请重试')
         })} />

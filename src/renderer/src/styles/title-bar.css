@@ -24,18 +24,55 @@
   display: grid;
   place-items: center;
 }
-.window-button:hover {
-  background: var(--window-hover);
+.window-caption-icon {
+  font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets';
+  font-size: 10px;
+  line-height: 1;
 }
-.window-close:hover {
-  background: #e81123;
-  color: white;
+.window-caption-icon::before {
+  content: attr(data-caption-glyph);
+}
+.window-button :is(.anticon, .window-caption-icon) {
+  scale: 1;
+  transition: scale 150ms ease-out, color 150ms ease-out;
+}
+.window-button:is(:hover, [data-snap-hovered='true']) :is(.anticon, .window-caption-icon) {
+  scale: 1.15;
+}
+.window-close:hover .window-caption-icon {
+  color: var(--window-close-hover-text);
 }
 .window-button:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: -4px;
 }
 
-.reminder-shell, .reminder-shell .titlebar {
+.app-shell[data-window-material='acrylic'] .window-button:is(:focus-visible:not(:hover), :active) {
+  background: var(--window-acrylic-hover, var(--menu-hover));
+  backdrop-filter: blur(12px) saturate(135%);
+}
+.app-shell[data-window-material='acrylic'] .window-button:active {
+  background: var(--window-acrylic-active, var(--menu-selected));
+}
+.app-shell[data-window-material='acrylic'] .window-close {
+  --window-acrylic-hover: rgb(205 24 49 / 74%);
+  --window-acrylic-active: rgb(163 15 37 / 86%);
+}
+.app-shell[data-window-material='acrylic'] .window-close:is(:focus-visible:not(:hover), :active) {
+  color: white;
+  outline-color: white;
+}
+.app-shell[data-window-material='acrylic'] .window-close:active .window-caption-icon {
+  color: white;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window-button :is(.anticon, .window-caption-icon) {
+    transition: none;
+  }
+}
+
+.reminder-shell:not([data-window-material='acrylic']),
+.reminder-shell:not([data-window-material='acrylic']) .titlebar {
   background: var(--main-background);
 }

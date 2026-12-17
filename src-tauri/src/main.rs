@@ -4,6 +4,7 @@ mod frontend;
 use auto_shutdown::{cli, scheduler};
 mod reminders;
 mod remote_window;
+mod snap_layout;
 mod task_history;
 mod updates;
 mod window_placement;
@@ -38,6 +39,44 @@ enum AppTheme {
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+enum WindowMaterial {
+    #[default]
+    Solid,
+    Acrylic,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SidebarMode {
+    #[default]
+    #[serde(alias = "fixed")]
+    Expanded,
+    Collapsed,
+}
+
+impl WindowMaterial {
+    fn current(app: &AppHandle) -> Self {
+        app.state::<Desktop>().state.lock().unwrap().preferences.window_material
+    }
+
+    fn apply(self, window: &WebviewWindow) -> tauri::Result<()> {
+        use tauri::window::{Effect, EffectsBuilder};
+
+        let effects = match self {
+            Self::Solid => None,
+            Self::Acrylic => Some(EffectsBuilder::new().effect(Effect::Acrylic).build()),
+        };
+        window.set_effects(effects)?;
+        let hwnd = window.hwnd()?.0 as usize;
+        let acrylic = matches!(self, Self::Acrylic);
+        window.run_on_main_thread(move || {
+            windows::set_acrylic_frame(hwnd as _, acrylic);
+        })
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum CloseBehavior {
     #[default]
     Ask,
@@ -52,6 +91,8 @@ struct Preferences {
     tray_hint_seen: bool,
     close_behavior: CloseBehavior,
     app_theme: AppTheme,
+    window_material: WindowMaterial,
+    sidebar_mode: SidebarMode,
     sleep_recovery: SleepRecovery,
     check_for_updates_on_startup: bool,
     countdown_history: [HistoryEntry; 5],
@@ -96,6 +137,8 @@ impl Default for Preferences {
             tray_hint_seen: false,
             close_behavior: CloseBehavior::default(),
             app_theme: AppTheme::default(),
+            window_material: WindowMaterial::default(),
+            sidebar_mode: SidebarMode::default(),
             sleep_recovery: SleepRecovery::default(),
             check_for_updates_on_startup: false,
             countdown_history: [HistoryEntry::Time(0); 5],
@@ -122,6 +165,9 @@ impl Preferences {
                 .unwrap_or_default(),
             app_theme: serde_json::from_value(value["appTheme"].clone())
                 .unwrap_or_default(),
+            window_material: serde_json::from_value(value["windowMaterial"].clone())
+                .unwrap_or_default(),
+            sidebar_mode: serde_json::from_value(value["sidebarMode"].clone()).unwrap_or_default(),
             sleep_recovery: serde_json::from_value::<SleepRecovery>(value["sleepRecovery"].clone())
                 .ok()
                 .filter(|recovery| recovery.is_valid())
@@ -253,6 +299,8 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()?;
     eprintln!("dbg window built");
     let desktop = app.state::<Desktop>();
+    WindowMaterial::current(app).apply(&window)?;
+    snap_layout::update(&window)?;
     let min_size = [
         config.min_width.unwrap_or(0.0),
         config.min_height.unwrap_or(0.0),
@@ -270,10 +318,15 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 let _ = handle.emit_to("main", "app:window-close-requested", ());
             }
             WindowEvent::Resized(_) => {
+                let _ = snap_layout::update(&window);
                 handle.state::<Desktop>().window_placement.record(&window);
                 publish(&handle);
             }
-            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::ScaleFactorChanged { .. } => {
+                let _ = snap_layout::update(&window);
+                handle.state::<Desktop>().window_placement.record(&window);
+            }
+            WindowEvent::Moved(_) => {
                 handle.state::<Desktop>().window_placement.record(&window);
             }
             _ => {
@@ -780,6 +833,45 @@ fn set_app_theme(
 }
 
 #[tauri::command]
+fn set_sidebar_mode(app: AppHandle, mode: SidebarMode) -> Result<Preferences, String> {
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        let preferences = Preferences {
+            sidebar_mode: mode,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
+fn set_window_material(app: AppHandle, material: WindowMaterial) -> Result<Preferences, String> {
+    let window = app.get_webview_window("main").ok_or("主窗口尚未创建")?;
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        let preferences = Preferences {
+            window_material: material,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    material.apply(&window).map_err(|error| error.to_string())?;
+    for label in [remote_window::LABEL, reminders::LABEL] {
+        if let Some(window) = app.get_webview_window(label) {
+            if let Err(error) = material.apply(&window) {
+                eprintln!("无法更新窗口 {label} 的材质：{error}");
+            }
+        }
+    }
+    Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
 fn set_sleep_recovery(app: AppHandle, recovery: SleepRecovery) -> Result<Preferences, String> {
     if !recovery.is_valid() {
         return Err("请输入 1–120 的整数分钟数".into());
@@ -1097,13 +1189,15 @@ fn main() {
             remote_device_identity,
             remote_control_command,
             remote_window::open_remote_window,
-            remote_window::hide_remote_window,
+            remote_window::close_remote_window,
             restore_warning,
             edit_countdown,
             save_countdown_draft,
             reminders::dismiss_reminder,
             set_close_behavior,
             set_app_theme,
+            set_sidebar_mode,
+            set_window_material,
             set_sleep_recovery,
             set_check_for_updates_on_startup,
             updates::check_for_update,

@@ -110,6 +110,7 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
         {presetEntries.length < 5 && (
           <Popover
             title={`新增${modeLabel}预设`}
+            arrow={false}
             trigger="click"
             placement="bottomLeft"
             open={presetOpen}

@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select } from 'antd'
 import { useState, type Ref } from 'react'
-import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress } from '../../../shared/contracts'
+import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress, WindowMaterial } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
 import releaseNotes from '../../../../RELEASE.md?raw'
 import ReleaseNotes from './ReleaseNotes'
@@ -25,6 +25,7 @@ type SettingsPanelProps = {
   onOpenLogs?: () => void
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
+  onWindowMaterialChange: (value: WindowMaterial) => void
   onThemeChange: (value: AppTheme) => void
   onSleepRecoveryChange: (value: SleepRecovery) => void
   updateControls?: {
@@ -44,6 +45,7 @@ export default function SettingsPanel({
   sleepRecoveryHeadingRef,
   onRestoreWarning,
   onCloseBehaviorChange,
+  onWindowMaterialChange,
   onThemeChange,
   onSleepRecoveryChange,
   updateControls, onOpenLogs
@@ -107,19 +109,34 @@ export default function SettingsPanel({
           />
         </div>
       </div>
-      <div className="settings-row">
-        <div className="flex items-center justify-between gap-4">
-          <label className="theme-label" htmlFor="app-theme">应用主题</label>
-          <Select<AppTheme>
-            id="app-theme"
-            className="theme-select"
-            disabled={!preferences || busy}
-            value={preferences?.appTheme ?? 'system'}
-            options={themeOptions}
-            onChange={onThemeChange}
-          />
+      <section className="settings-row" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading">外观</h2>
+        <div className="appearance-options">
+          <div className="appearance-option">
+            <label htmlFor="app-theme">应用主题</label>
+            <Select<AppTheme>
+              id="app-theme"
+              disabled={!preferences || busy}
+              value={preferences?.appTheme ?? 'system'}
+              options={themeOptions}
+              onChange={onThemeChange}
+            />
+          </div>
+          <div className="appearance-option">
+            <label htmlFor="window-material">窗口材质</label>
+            <Select<WindowMaterial>
+              id="window-material"
+              disabled={!preferences || busy}
+              value={preferences?.windowMaterial ?? 'solid'}
+              options={[
+                { value: 'solid', label: '纯色' },
+                { value: 'acrylic', label: '亚克力' }
+              ]}
+              onChange={onWindowMaterialChange}
+            />
+          </div>
         </div>
-      </div>
+      </section>
       <div className="settings-row">
         <h2>本机数据</h2>
         <p>设置、倒计时历史和诊断日志均保留在这台电脑上。</p>

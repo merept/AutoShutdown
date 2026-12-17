@@ -44,10 +44,24 @@
 .settings-options {
   margin-top: 12px;
 }
-.theme-label {
-  font-size: 14px;
+.appearance-options {
+  margin-top: 4px;
+}
+.appearance-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+.appearance-option:last-child {
+  padding-bottom: 0;
+}
+.appearance-option label {
+  color: var(--secondary-text);
+  font-size: 13px;
   font-weight: 600;
 }
-.theme-select {
+.appearance-option .ant-select {
   width: 144px;
 }

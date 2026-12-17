@@ -5,6 +5,7 @@ import 'dayjs/locale/zh-cn'
 import App from './App'
 import ReminderWindow from './ReminderWindow'
 import RemoteControlPanel from './components/RemoteControlPanel'
+import RemoteControlService from './RemoteControlService'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { isTauri } from '@tauri-apps/api/core'
 import { createTauriAPI } from './tauri'
@@ -17,5 +18,8 @@ const label = isTauri() ? getCurrentWebviewWindow().label : 'main'
 const WindowContent = label === 'shutdown-reminder' ? ReminderWindow
   : import.meta.env.DEV && label === 'remote-control' ? RemoteControlPanel : App
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><WindowContent /></React.StrictMode>
+  <React.StrictMode>
+    <WindowContent />
+    {import.meta.env.DEV && isTauri() && label === 'main' && <RemoteControlService />}
+  </React.StrictMode>
 )

@@ -45,7 +45,6 @@ const config = {
   identifier: 'com.merept.autoshutdown.dev',
   build: { beforeDevCommand: `npm run dev:renderer -- --port ${port}`, devUrl: `http://127.0.0.1:${port}` },
   app: {
-    windows: app.windows.map(window => ({ ...window, transparent: false })),
     security: { devCsp: app.security.devCsp.replace('ws://127.0.0.1:1420', `ws://127.0.0.1:${port}`) }
   }
 }

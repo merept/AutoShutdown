@@ -14,9 +14,13 @@ button, input {
 
 .app-layout {
   display: grid;
-  grid-template-columns: clamp(136px, 22vw, 184px) minmax(0, 1fr);
+  grid-template-columns: clamp(132px, 19vw, 164px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  transition: grid-template-columns 240ms cubic-bezier(.2, .75, .25, 1);
+}
+.app-layout[data-sidebar-collapsed='true'] {
+  grid-template-columns: 56px minmax(0, 1fr);
 }
 .app-main {
   min-width: 0;
@@ -49,6 +53,10 @@ button, input {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app-layout {
+    transition: none;
+  }
+
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;

@@ -123,6 +123,146 @@ try {
 
   await button('设置').click()
   await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+  const sidebarLayout = page.locator('.app-layout')
+  await expect(sidebar.getByRole('button').first()).toHaveAccessibleName('折叠侧栏')
+  await expect(button('折叠侧栏')).toHaveCSS('width', '40px')
+  await expect(button('折叠侧栏')).toHaveCSS('height', '40px')
+  await button('折叠侧栏').hover()
+  await expect(page.locator('.hover-popover:visible')).toHaveText('折叠侧栏')
+  await sidebarLayout.evaluate(element => {
+    const sampleSidebarWidth = event => {
+      if (event.propertyName !== 'grid-template-columns') return
+      const transition = element.getAnimations().find(item => item.transitionProperty === event.propertyName)
+      if (!transition) return
+      transition.pause()
+      transition.currentTime = transition.effect.getComputedTiming().duration / 2
+      element.dataset.sidebarMidWidth = String(element.querySelector('.app-sidebar').getBoundingClientRect().width)
+      transition.play()
+      element.removeEventListener('transitionstart', sampleSidebarWidth)
+    }
+    element.addEventListener('transitionstart', sampleSidebarWidth)
+  })
+  await button('折叠侧栏').click()
+  await expect(sidebarLayout).toHaveAttribute('data-sidebar-collapsed', 'true')
+  await expect(sidebarLayout).toHaveAttribute('data-sidebar-mid-width', /.+/)
+  const midpointWidth = Number(await sidebarLayout.getAttribute('data-sidebar-mid-width'))
+  assert.ok(midpointWidth > 56 && midpointWidth < 164, `侧栏折叠应平滑过渡，实际中途宽度为 ${midpointWidth}px`)
+  await expect(sidebar).toHaveCSS('width', '56px')
+  for (const name of ['展开侧栏', '倒计时关机', '定时关机', '设置']) {
+    const item = sidebar.getByRole('button', { name, exact: true })
+    const itemBox = await item.boundingBox()
+    const iconBox = await item.locator('.anticon').boundingBox()
+    assert.equal(itemBox.width, itemBox.height)
+    assert.ok(Math.abs(itemBox.x + itemBox.width / 2 - iconBox.x - iconBox.width / 2) < 1)
+    assert.ok(Math.abs(itemBox.y + itemBox.height / 2 - iconBox.y - iconBox.height / 2) < 1)
+  }
+  assert.equal(JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8')).sidebarMode, 'collapsed')
+  await button('展开侧栏').click()
+  await expect(sidebarLayout).toHaveAttribute('data-sidebar-collapsed', 'false')
+  const shell = page.locator('.app-shell')
+  const material = page.getByRole('combobox', { name: '窗口材质' })
+  const expectAcrylic = selector => expect(page.locator(`${selector}:visible`).last())
+    .toHaveCSS('backdrop-filter', 'blur(20px) saturate(1.35)')
+  await expect(shell).toHaveAttribute('data-window-material', 'solid')
+  await material.click()
+  await page.locator('.ant-select-item-option-content').filter({ hasText: /^亚克力$/ }).click()
+  await expect(shell).toHaveAttribute('data-window-material', 'acrylic')
+  assert.equal(JSON.parse(await readFile(resolve(appDir, 'preferences.json'), 'utf8')).windowMaterial, 'acrylic')
+  const themeSelect = page.getByRole('combobox', { name: '应用主题' })
+  const themeControl = page.locator('.ant-select').filter({ has: themeSelect })
+  await themeSelect.click()
+  await expect(themeControl).toHaveCSS('backdrop-filter', 'blur(12px) saturate(1.35)')
+  await expect(themeControl.locator('.ant-select-content-has-value')).toHaveCSS('opacity', '1')
+  await expectAcrylic('.ant-select-dropdown')
+  await page.locator('.ant-select-item-option-content').filter({ hasText: /^深色$/ }).click()
+  await expect(shell).toHaveAttribute('data-app-theme', 'dark')
+  const sidebarItem = sidebar.getByRole('button', { name: '倒计时关机', exact: true })
+  await expect(sidebarItem).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(sidebarItem).toHaveCSS('backdrop-filter', 'none')
+  await sidebarItem.hover()
+  await expect(sidebarItem).toHaveCSS('background-color', 'rgba(204, 222, 251, 0.14)')
+  await expect(sidebarItem).toHaveCSS('backdrop-filter', 'none')
+  await themeSelect.hover()
+  await expect(sidebarItem).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(sidebarItem).toHaveCSS('backdrop-filter', 'none')
+  await themeSelect.click()
+  await page.locator('.ant-select-item-option-content').filter({ hasText: /^跟随系统$/ }).click()
+  const minimize = button('最小化')
+  const titlebarBlur = 'blur(12px) saturate(1.35)'
+  const expectTitlebarHover = async item => {
+    await item.hover()
+    await expect(item).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(item.locator('.window-caption-icon')).toHaveCSS('scale', '1.15')
+    await expect(page.locator('.hover-popover:visible')).toHaveCount(0)
+  }
+  await expectTitlebarHover(minimize)
+  await expect(minimize).toHaveCSS('backdrop-filter', 'none')
+  await page.mouse.down()
+  try {
+    await expect(minimize).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(minimize).toHaveCSS('backdrop-filter', titlebarBlur)
+  } finally {
+    await page.mouse.move(0, 100)
+    await page.mouse.up()
+  }
+  await page.keyboard.press('Tab')
+  const maximize = button('最大化')
+  await maximize.focus()
+  await expect(maximize).toHaveCSS('backdrop-filter', titlebarBlur)
+  const close = button('关闭窗口')
+  const redCloseIcon = /^rgb\((197, 27, 53|255, 120, 137)\)$/
+  await expectTitlebarHover(close)
+  await expect(close.locator('.window-caption-icon')).toHaveCSS('color', redCloseIcon)
+  await button('倒计时关机').click()
+  await page.evaluate(() => {
+    const recordMenuOpacity = event => {
+      if (event.animationName !== 'popup-exit' || !event.target.matches('.ant-dropdown')) return
+      const animation = event.target.getAnimations().find(item => item.animationName === event.animationName)
+      if (!animation) return
+      animation.pause()
+      animation.currentTime = animation.effect.getComputedTiming().duration / 2
+      const wrapper = getComputedStyle(event.target)
+      const surface = getComputedStyle(event.target.querySelector('.ant-dropdown-menu'))
+      event.target.dataset.menuEntrance = `${wrapper.opacity}:${wrapper.animationDirection}:${surface.animationDirection}:${surface.backdropFilter}`
+      animation.play()
+      document.removeEventListener('animationstart', recordMenuOpacity)
+    }
+    document.addEventListener('animationstart', recordMenuOpacity)
+  })
+  await button('更多关机选项').click()
+  await expectAcrylic('.ant-dropdown-menu')
+  await expect(page.locator('.ant-dropdown:visible')).toHaveAttribute('data-menu-entrance', '1:reverse:reverse:blur(20px) saturate(1.35)')
+  await page.evaluate(() => {
+    const recordMenuExit = event => {
+      if (event.animationName !== 'popup-surface-exit' || !event.target.matches('.ant-dropdown-menu')) return
+      const animation = event.target.getAnimations().find(item => item.animationName === event.animationName)
+      if (!animation) return
+      const { duration } = animation.effect.getComputedTiming()
+      animation.pause()
+      animation.currentTime = duration / 2
+      const opacity = Number(getComputedStyle(event.target).opacity)
+      const wrapper = getComputedStyle(event.target.closest('.ant-dropdown'))
+      document.body.dataset.menuExit = `${duration}:${opacity > 0 && opacity < 1}:${wrapper.opacity}:${wrapper.animationName}:${wrapper.animationDuration}`
+      animation.play()
+      document.removeEventListener('animationstart', recordMenuExit)
+    }
+    document.addEventListener('animationstart', recordMenuExit)
+  })
+  await button('更多关机选项').click()
+  await expect(page.locator('body')).toHaveAttribute('data-menu-exit', '120:true:1:popup-exit:0.12s')
+  await button('添加预设').click()
+  await expectAcrylic('.ant-popover-container')
+  await page.getByRole('combobox', { name: '预设电源动作' }).click()
+  await expectAcrylic('.ant-select-dropdown')
+  await button('定时关机').click()
+  await page.locator('.time-card .ant-picker input').click()
+  await expectAcrylic('.ant-picker-panel-container')
+  await button('设置').click()
+  await material.click()
+  await page.locator('.ant-select-item-option-content').filter({ hasText: /^纯色$/ }).click()
+  await expect(shell).toHaveAttribute('data-window-material', 'solid')
+  await expectTitlebarHover(close)
+  await expect(close.locator('.window-caption-icon')).toHaveCSS('color', redCloseIcon)
   await expect(page.getByRole('button', { name: '恢复关机提醒' })).toBeDisabled()
   await expect(page.getByRole('heading', { name: '本机数据' })).toBeVisible()
   const closeHeading = await page.getByRole('heading', { name: '关闭窗口时' }).boundingBox()
@@ -231,6 +371,17 @@ try {
   const mainBackground = await page.locator('.app-main').evaluate(element => getComputedStyle(element).backgroundColor)
   await expect(reminderPage.locator('.reminder-shell')).toHaveCSS('background-color', mainBackground)
   await expect(reminderPage.getByRole('banner')).toHaveCSS('background-color', mainBackground)
+  const reminderClose = reminderPage.getByRole('button', { name: '关闭窗口', exact: true })
+  await reminderClose.hover()
+  await expect(reminderClose.locator('.window-caption-icon')).toHaveCSS('scale', '1.15')
+  await expect(reminderPage.locator('.hover-popover:visible')).toHaveCount(0)
+  const reminderShell = reminderPage.locator('.reminder-shell')
+  assert.equal((await page.evaluate(() => window.shutdownApp.setWindowMaterial('acrylic'))).ok, true)
+  await expect(reminderShell).toHaveAttribute('data-window-material', 'acrylic')
+  await expect(reminderShell).not.toHaveCSS('background-color', mainBackground)
+  await expect(reminderPage.getByRole('banner')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  assert.equal((await page.evaluate(() => window.shutdownApp.setWindowMaterial('solid'))).ok, true)
+  await expect(reminderShell).toHaveCSS('background-color', mainBackground)
   await reminderPage.screenshot({ path: `${output}/preview-reminder.png`, animations: 'disabled' })
   const topmost = () => powershell(`Add-Type -Name ReminderWindow -Namespace Smoke -MemberDefinition 'public delegate bool Callback(IntPtr hwnd, IntPtr value); [DllImport("user32.dll")] public static extern bool EnumWindows(Callback callback, IntPtr value); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid); [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr hwnd, int index);'; $script:found = $false; [void][Smoke.ReminderWindow]::EnumWindows({ param($window, $unused) $owner = [uint32]0; [void][Smoke.ReminderWindow]::GetWindowThreadProcessId($window, [ref]$owner); if ($owner -eq ${application.pid} -and [Smoke.ReminderWindow]::IsWindowVisible($window) -and (([Smoke.ReminderWindow]::GetWindowLongW($window, -20) -band 8) -ne 0)) { $script:found = $true; return $false }; return $true }, [IntPtr]::Zero); $script:found`) === 'True'
   await expect.poll(topmost).toBe(true)

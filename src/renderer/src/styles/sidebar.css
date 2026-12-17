@@ -1,7 +1,8 @@
 .app-sidebar {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  padding: 16px 10px 10px;
+  padding: 16px 8px 10px;
   background: var(--chrome-background);
 }
 .schedule-menu {
@@ -18,6 +19,7 @@
 .schedule-menu-item {
   position: relative;
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 10px;
   padding: 0 12px;
@@ -33,15 +35,39 @@
   transition: background-color 160ms ease, color 160ms ease;
 }
 .schedule-menu-item .anticon {
+  flex: none;
   font-size: 16px;
 }
-.schedule-menu-item:hover:not(:disabled):not([aria-pressed='true']) {
-  background: var(--menu-hover);
+.schedule-menu-item.sidebar-toggle {
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  padding: 0;
+}
+.schedule-menu-label {
+  min-width: 0;
+  overflow: hidden;
+  transition: opacity 140ms ease 60ms;
+}
+.app-layout[data-sidebar-collapsed='true'] .schedule-menu-label {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+.app-layout[data-sidebar-collapsed='true'] .schedule-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .schedule-menu-label {
+    transition: none;
+  }
 }
 .schedule-menu-item[aria-pressed='true'] {
   color: var(--menu-selected-text);
   background: var(--menu-selected);
   font-weight: 600;
+}
+.schedule-menu-item:hover:not(:disabled) {
+  background: var(--menu-hover);
 }
 .schedule-menu-item[aria-pressed='true']::before {
   position: absolute;
@@ -56,6 +82,14 @@
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
+
+.app-shell[data-window-material='acrylic'] .schedule-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+.app-shell[data-window-material='acrylic'] .schedule-menu-item:focus-visible:not([aria-pressed='true']) {
+  background: var(--menu-hover);
+}
+
 .schedule-menu-item:disabled {
   cursor: default;
 }

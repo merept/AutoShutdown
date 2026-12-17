@@ -2,9 +2,9 @@ use std::{fs, io::Write, path::PathBuf, process::Command, sync::Mutex};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{now, publish, scheduler::{PowerAction, Reminder}, Desktop};
+use crate::{now, publish, scheduler::{PowerAction, Reminder}, Desktop, WindowMaterial};
 
-const LABEL: &str = "shutdown-reminder";
+pub const LABEL: &str = "shutdown-reminder";
 static LOG_LOCK: Mutex<()> = Mutex::new(());
 
 fn directory(app: &AppHandle) -> Result<PathBuf, String> {
@@ -76,6 +76,8 @@ fn show(app: &AppHandle, title: &str) -> tauri::Result<()> {
             .title(title)
             .inner_size(440.0, 322.0)
             .decorations(false)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
             .center()
             .always_on_top(true)
             .resizable(false)
@@ -91,6 +93,7 @@ fn show(app: &AppHandle, title: &str) -> tauri::Result<()> {
             builder = builder.data_directory(directory.into());
         }
         let window = builder.build()?;
+        WindowMaterial::current(app).apply(&window)?;
         let handle = app.clone();
         window.on_window_event(move |event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

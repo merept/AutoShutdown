@@ -1,5 +1,7 @@
-import { BlockOutlined, BorderOutlined, ClockCircleFilled, CloseOutlined, MinusOutlined, UserOutlined } from '@ant-design/icons'
-import type { ReactNode } from 'react'
+import { ClockCircleFilled, UserOutlined } from '@ant-design/icons'
+import { useEffect, useState, type ReactNode } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import HoverPopover from './HoverPopover'
 import type { WindowState } from '../../../shared/contracts'
 
@@ -13,7 +15,17 @@ type TitleBarProps = {
 }
 
 export default function TitleBar({ state, onError, onClose, title = '自动关机', brandIcon, onRemoteControl }: TitleBarProps) {
+  const [snapHovered, setSnapHovered] = useState(false)
   const maximizeLabel = state?.maximized ? '还原' : '最大化'
+  const hasWindowControls = Boolean(state)
+
+  useEffect(() => {
+    if (!hasWindowControls || !isTauri()) return
+    const unsubscribe = listen<boolean>('app:snap-button-hover', ({ payload }) => setSnapHovered(payload))
+    return () => {
+      void unsubscribe.then(dispose => dispose(), () => {})
+    }
+  }, [hasWindowControls])
 
   async function action(value: 'minimize' | 'toggleMaximize') {
     try {
@@ -42,23 +54,23 @@ export default function TitleBar({ state, onError, onClose, title = '自动关�
         )}
         {state && (
           <>
-            <HoverPopover content="最小化" placement="bottom">
-              <button className="window-button" aria-label="最小化" onClick={() => void action('minimize')}>
-                <MinusOutlined />
-              </button>
-            </HoverPopover>
-            <HoverPopover content={maximizeLabel} placement="bottom">
-              <button className="window-button" aria-label={maximizeLabel} onClick={() => void action('toggleMaximize')}>
-                {state.maximized ? <BlockOutlined /> : <BorderOutlined />}
-              </button>
-            </HoverPopover>
+            <button type="button" className="window-button" aria-label="最小化" onClick={() => void action('minimize')}>
+              <span className="window-caption-icon" data-caption-glyph={'\uE921'} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="window-button"
+              aria-label={maximizeLabel}
+              data-snap-hovered={snapHovered}
+              onClick={() => void action('toggleMaximize')}
+            >
+              <span className="window-caption-icon" data-caption-glyph={state.maximized ? '\uE923' : '\uE922'} aria-hidden="true" />
+            </button>
           </>
         )}
-        <HoverPopover content="关闭窗口" placement="bottomRight" align={{ targetOffset: [10, 0] }}>
-          <button className="window-button window-close" aria-label="关闭窗口" onClick={onClose}>
-            <CloseOutlined />
-          </button>
-        </HoverPopover>
+        <button type="button" className="window-button window-close" aria-label="关闭窗口" onClick={onClose}>
+          <span className="window-caption-icon" data-caption-glyph={'\uE8BB'} aria-hidden="true" />
+        </button>
       </div>
     </header>
   )

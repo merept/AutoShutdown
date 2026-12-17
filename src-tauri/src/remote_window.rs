@@ -1,4 +1,6 @@
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+
+use crate::WindowMaterial;
 
 pub const LABEL: &str = "remote-control";
 
@@ -20,6 +22,8 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
             .inner_size(484.0, 500.0)
             .min_inner_size(390.0, 430.0)
             .decorations(false)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
             .maximizable(false)
             .center()
             .visible(false)
@@ -29,24 +33,31 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
             builder = builder.data_directory(directory.into());
         }
         let window = builder.build()?;
-        let handle = window.clone();
-        window.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = handle.hide();
-            }
-        });
+        WindowMaterial::current(app).apply(&window)?;
         window
     };
+    if let Some(main) = app.get_webview_window("main") {
+        let origin = main.outer_position()?;
+        let main_size = main.outer_size()?;
+        let size = window.outer_size()?.to_logical::<f64>(window.scale_factor()?);
+        let size = size.to_physical::<i32>(main.scale_factor()?);
+        window.set_position(PhysicalPosition::new(
+            origin.x + (main_size.width as i32 - size.width) / 2,
+            origin.y + (main_size.height as i32 - size.height) / 2,
+        ))?;
+    }
+    if window.is_minimized()? {
+        window.unminimize()?;
+    }
+
     window.show()?;
-    window.unminimize()?;
     window.set_focus()
 }
 
 #[tauri::command]
-pub fn hide_remote_window(app: AppHandle) -> Result<(), String> {
+pub fn close_remote_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
-        window.hide().map_err(|error| error.to_string())?;
+        window.close().map_err(|error| error.to_string())?;
     }
     Ok(())
 }

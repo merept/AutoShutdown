@@ -17,7 +17,7 @@ import { durationInSeconds, type Duration } from './utils/scheduleTime'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from './utils/powerAction'
 
 const colorScheme = '(prefers-color-scheme: dark)'
-type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup'
+type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup' | 'sidebarMode'
 
 function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean, action?: PowerAction) {
   const shutdown = powerLabel(action, force)
@@ -93,7 +93,7 @@ export default function App() {
   const closePreferenceRevision = useRef(0)
   const [preferenceDraft, setPreferenceDraft] = useState<Partial<Pick<Preferences, StablePreference>>>({})
   const preferenceWrite = useRef(Promise.resolve())
-  const preferenceRevision = useRef({ sleepRecovery: 0, checkForUpdatesOnStartup: 0 })
+  const preferenceRevision = useRef({ sleepRecovery: 0, checkForUpdatesOnStartup: 0, sidebarMode: 0 })
   const [closing, setClosing] = useState(false)
   const closeInFlight = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -374,6 +374,7 @@ export default function App() {
   const taskActive = running || executing
   const selectedMode = taskActive ? activeTask.task?.mode ?? mode : mode
   const targetAt = activeTask?.task?.targetAt
+  const collapsed = (preferenceDraft.sidebarMode ?? snapshot?.preferences.sidebarMode) === 'collapsed'
   const selectedTheme = snapshot?.preferences.appTheme ?? 'system'
   const dark = selectedTheme === 'system' ? systemDark : selectedTheme === 'dark'
   const updateNotes = availableUpdate?.notes
@@ -429,7 +430,9 @@ export default function App() {
         }
       }}
     >
-      <div className="app-shell flex min-h-screen flex-col" data-app-theme={dark ? 'dark' : 'light'}>
+      <div className="app-shell flex min-h-screen flex-col" data-app-theme={dark ? 'dark' : 'light'}
+        data-window-material={snapshot?.preferences.windowMaterial ?? 'solid'}
+        data-popup-material={snapshot?.preferences.windowMaterial ?? 'solid'}>
         <TitleBar
           state={snapshot?.window ?? { maximized: false }}
           onError={setError}
@@ -438,13 +441,20 @@ export default function App() {
           } : undefined}
           onClose={() => void requestWindowClose('request')}
         />
-        <div className="app-layout">
+        <div className="app-layout" data-sidebar-collapsed={collapsed}>
           <Sidebar
+            collapsed={collapsed}
             mode={selectedMode}
             settings={settings}
             busy={busy}
             taskActive={taskActive}
 
+            onToggle={() => {
+              if (snapshot && !busy) {
+                const nextMode = collapsed ? 'expanded' : 'collapsed'
+                saveStablePreference('sidebarMode', nextMode, () => window.shutdownApp.setSidebarMode(nextMode))
+              }
+            }}
             onModeChange={navigateTo}
             onSettings={() => navigateTo('settings')}
           />
@@ -471,6 +481,7 @@ export default function App() {
                   }) : undefined}
                   onRestoreWarning={() => void perform(() => window.shutdownApp.restoreWarning(), setPreferences)}
                   onCloseBehaviorChange={changeCloseBehavior}
+                  onWindowMaterialChange={value => void perform(() => window.shutdownApp.setWindowMaterial(value), setPreferences)}
                   onThemeChange={value => void perform(() => window.shutdownApp.setAppTheme(value), setPreferences)}
                   onSleepRecoveryChange={recovery => saveStablePreference('sleepRecovery', recovery, () => window.shutdownApp.setSleepRecovery(recovery))}
                   updateControls={updates && {

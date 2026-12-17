@@ -14,7 +14,7 @@
   --menu-hover: #e1e9f3;
   --menu-selected: #dbe9fc;
   --menu-selected-text: #0958bd;
-  --window-hover: #dfe7ef;
+  --window-close-hover-text: #c51b35;
   --card-border: #e0e6ee;
   --card-background: #fff;
   --card-focus-border: #88add8;
@@ -41,12 +41,28 @@
   --menu-hover: #2b3748;
   --menu-selected: #203b5e;
   --menu-selected-text: #9ac8ff;
-  --window-hover: #2d394a;
+  --window-close-hover-text: #ff7889;
   --card-border: #354254;
   --card-background: #1e2733;
   --card-focus-border: #5d93d8;
   --card-focus-background: #243448;
   --card-shadow: #0002;
+}
+
+.app-shell[data-window-material='acrylic'] {
+  --chrome-background: transparent;
+  --main-background: #f9fbfe;
+  --sidebar-divider: rgb(64 83 110 / 35%);
+  --menu-hover: rgb(255 255 255 / 36%);
+  --menu-selected: rgb(164 200 255 / 34%);
+  background: rgb(255 255 255 / 60%);
+}
+.app-shell[data-window-material='acrylic'][data-app-theme='dark'] {
+  --main-background: #191f29;
+  --sidebar-divider: rgb(182 201 227 / 38%);
+  --menu-hover: rgb(204 222 251 / 14%);
+  --menu-selected: rgb(75 142 232 / 28%);
+  background: rgb(37 45 57 / 69%);
 }
 
 body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
@@ -66,4 +82,144 @@ body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
 
 .hover-popover .ant-popover-arrow {
   scale: 0.5;
+}
+
+body:has([data-popup-material='acrylic']) {
+  --acrylic-popup-background: rgb(247 250 255 / 82%);
+  --acrylic-popup-edge: rgb(99 122 154 / 28%);
+  --acrylic-popup-text: #262626;
+  --acrylic-select-hover: rgb(224 235 250 / 56%);
+  --acrylic-select-active: rgb(183 214 252 / 48%);
+}
+
+body:has([data-popup-material='acrylic'][data-app-theme='dark']) {
+  --acrylic-popup-background: rgb(38 47 60 / 84%);
+  --acrylic-popup-edge: rgb(172 196 230 / 28%);
+  --acrylic-popup-text: #e7edf5;
+  --acrylic-select-hover: rgb(146 177 221 / 19%);
+  --acrylic-select-active: rgb(94 155 239 / 32%);
+}
+
+body:has([data-popup-material='acrylic'])
+.ant-select:not(.ant-select-disabled, .ant-select-status-error, .ant-select-status-warning):is(:hover, :focus-within, .ant-select-open, :active) {
+  background-color: var(--acrylic-select-hover);
+  backdrop-filter: blur(12px) saturate(135%);
+}
+body:has([data-popup-material='acrylic'])
+.ant-select:not(.ant-select-disabled, .ant-select-status-error, .ant-select-status-warning):is(.ant-select-open, :active) {
+  background-color: var(--acrylic-select-active);
+}
+body:has([data-popup-material='acrylic'])
+.ant-select-single.ant-select-open .ant-select-content-has-value:not(.ant-select-content-has-search-value) {
+  opacity: 1;
+}
+body:has([data-popup-material='acrylic'])
+.ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background-color: var(--acrylic-select-hover);
+}
+body:has([data-popup-material='acrylic'])
+.ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background-color: var(--acrylic-select-active);
+}
+
+body:has([data-popup-material='acrylic']) :is(
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-popover,
+  .ant-tooltip
+):not(.ant-select-dropdown:is([class*='-leave-active'], [class*='-enter-active'], [class*='-appear-active'])) {
+  /* Keep the motion wrapper from isolating the background sampled by the glass. */
+  opacity: 1 !important;
+}
+
+body:has([data-popup-material='acrylic']) :is(
+  .ant-dropdown .ant-dropdown-menu,
+  .ant-select-dropdown,
+  .ant-picker-dropdown .ant-picker-panel-container,
+  .ant-popover .ant-popover-container,
+  .ant-tooltip .ant-tooltip-container
+) {
+  background: var(--acrylic-popup-background);
+  backdrop-filter: blur(20px) saturate(135%);
+  box-shadow: 0 0 0 1px var(--acrylic-popup-edge), 0 8px 24px rgb(10 24 44 / 20%);
+}
+
+body:has([data-popup-material='acrylic']) :is(.ant-popover, .ant-tooltip) {
+  --ant-tooltip-arrow-background-color: var(--acrylic-popup-background);
+  --ant-tooltip-overlay-color: var(--acrylic-popup-text);
+  filter: none;
+}
+
+body :is(
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-popover,
+  .ant-tooltip
+)[class*='-leave-active'] {
+  /* Ant Design picks placement-specific exit keyframes with a stronger selector. */
+  animation-name: popup-exit !important;
+  animation-duration: 120ms;
+  animation-timing-function: ease-out;
+}
+
+body:has([data-popup-material='acrylic']) :is(
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-popover,
+  .ant-tooltip
+):is([class*='-enter'], [class*='-appear']):not([class*='-enter-active'], [class*='-appear-active']) {
+  /* Ant Design measures at full size before the first animated frame. */
+  visibility: hidden;
+}
+
+body:has([data-popup-material='acrylic']) :is(
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-popover,
+  .ant-tooltip
+):is([class*='-enter-active'], [class*='-appear-active']) {
+  --popup-motion-direction: reverse;
+  animation-name: popup-exit !important;
+  animation-duration: 120ms;
+  animation-timing-function: ease-in;
+  animation-direction: reverse;
+}
+
+body:has([data-popup-material='acrylic'])
+:is(.ant-dropdown, .ant-picker-dropdown, .ant-popover, .ant-tooltip):is(
+  [class*='-leave-active'], [class*='-enter-active'], [class*='-appear-active']
+) :is(
+  .ant-dropdown-menu,
+  .ant-picker-panel-container,
+  .ant-popover-container,
+  .ant-popover-arrow,
+  .ant-tooltip-container,
+  .ant-tooltip-arrow
+) {
+  /* Fade the glass itself so its backdrop sampling is preserved. */
+  animation: popup-surface-exit 120ms ease-out both var(--popup-motion-direction, normal);
+}
+
+@keyframes popup-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(.98);
+  }
+}
+
+@keyframes popup-surface-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }

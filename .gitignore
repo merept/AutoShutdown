@@ -3,6 +3,7 @@ out/
 release/
 coverage/
 .test-tmp/
+/src/renderer/.env.local
 .idea/
 *.log
 *.tsbuildinfo

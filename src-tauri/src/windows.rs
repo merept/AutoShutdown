@@ -344,3 +344,68 @@ mod tests {
         assert_eq!(shutdown_args(PowerAction::Shutdown, true), ["/s", "/t", "0", "/f"]);
     }
 }
+
+pub fn set_acrylic_frame(hwnd: HWND, acrylic: bool) {
+    use windows_sys::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows_sys::Win32::UI::Controls::MARGINS;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DefWindowProcW, GetForegroundWindow, WM_NCACTIVATE,
+    };
+
+    const SUBCLASS_ID: usize = 1;
+
+    // Keep DWM's frame active for acrylic while Win32 still handles actual input focus.
+    unsafe {
+        if acrylic {
+            if SetWindowSubclass(hwnd, Some(acrylic_frame_proc), SUBCLASS_ID, 0) == 0 {
+                eprintln!("无法保持亚克力窗口边框状态");
+                return;
+            }
+        } else if RemoveWindowSubclass(hwnd, Some(acrylic_frame_proc), SUBCLASS_ID) == 0 {
+            return;
+        }
+
+        let margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            // Enable the DWM backdrop without extending its caption over the web title bar.
+            cyBottomHeight: i32::from(acrylic),
+        };
+        if DwmExtendFrameIntoClientArea(hwnd, &margins) < 0 {
+            eprintln!("无法更新亚克力窗口边框范围");
+        }
+
+        DefWindowProcW(
+            hwnd,
+            WM_NCACTIVATE,
+            usize::from(acrylic || GetForegroundWindow() == hwnd),
+            -1,
+        );
+    }
+}
+
+unsafe extern "system" fn acrylic_frame_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass_id: usize,
+    _: usize,
+) -> LRESULT {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_NCACTIVATE, WM_NCDESTROY};
+
+    unsafe {
+        if message == WM_NCDESTROY {
+            RemoveWindowSubclass(hwnd, Some(acrylic_frame_proc), subclass_id);
+        }
+        if message == WM_NCACTIVATE {
+            let result = DefSubclassProc(hwnd, message, wparam, -1);
+            if wparam == 0 {
+                DefWindowProcW(hwnd, message, 1, -1);
+            }
+            return result;
+        }
+        DefSubclassProc(hwnd, message, wparam, lparam)
+    }
+}

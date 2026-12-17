@@ -15,6 +15,8 @@ export type TaskSnapshot = {
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
+export type SidebarMode = 'expanded' | 'collapsed'
+export type WindowMaterial = 'solid' | 'acrylic'
 export type AppTheme = 'system' | 'light' | 'dark'
 export type WindowCloseAction = 'request' | 'tray' | 'exit' | 'confirmExit'
 export type WindowCloseResult = 'ask' | 'confirmExit' | 'done'
@@ -23,6 +25,8 @@ export type Preferences = {
   trayHintSeen: boolean
   closeBehavior: CloseBehavior
   appTheme: AppTheme
+  windowMaterial?: WindowMaterial
+  sidebarMode?: SidebarMode
   sleepRecovery: SleepRecovery
   checkForUpdatesOnStartup: boolean
   countdownHistory?: HistoryEntry[]
@@ -52,6 +56,8 @@ export interface ShutdownAppAPI {
   cancel(): Promise<Result<TaskSnapshot>>
   restoreWarning(): Promise<Result<Preferences>>
   setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>
+  setSidebarMode(mode: SidebarMode): Promise<Result<Preferences>>
+  setWindowMaterial(material: WindowMaterial): Promise<Result<Preferences>>
   setAppTheme(theme: AppTheme): Promise<Result<Preferences>>
   setSleepRecovery(recovery: SleepRecovery): Promise<Result<Preferences>>
   windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<WindowState>>
