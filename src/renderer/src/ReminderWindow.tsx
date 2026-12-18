@@ -5,7 +5,7 @@ import { Alert, Button, ConfigProvider, Dropdown, Space, theme } from 'antd'
 import { invoke } from '@tauri-apps/api/core'
 import type { AppSnapshot } from '../../shared/contracts'
 import TitleBar from './components/TitleBar'
-import RemainingTime from './components/RemainingTime'
+import TaskCountdownCard from './components/TaskCountdownCard'
 import { acrylicStyle } from './utils/acrylic'
 
 export default function ReminderWindow() {
@@ -67,16 +67,19 @@ export default function ReminderWindow() {
         <TitleBar title={`即将${shutdown}`} onClose={() => void invoke('dismiss_reminder').catch(() => {
           setError('无法关闭提醒窗口，请重试')
         })} />
-        <main className="flex grow flex-col justify-center gap-3 overflow-auto px-6 pb-4 text-center">
-          <div className="time-card px-4 py-4">
-            <h1 className="m-0 text-xs font-medium text-(--muted-text)">距离{shutdown}还有</h1>
-            <div className="countdown mt-2 text-4xl font-semibold text-(--accent-text)">
-              {task ? <RemainingTime targetAt={task.targetAt} now={now} /> : '00:00:00'}
-            </div>
+        <main className="reminder-content">
+          <div className="reminder-body">
+            <TaskCountdownCard actionLabel={shutdown} now={now} startedAt={task?.startedAt} targetAt={task?.targetAt}>
+              <Alert
+                className="running-task-warning"
+                type="warning"
+                showIcon
+                title={`${task?.force ? '请立即保存工作' : '请保存工作'}。关闭此窗口后，${shutdown}任务会继续。`}
+              />
+            </TaskCountdownCard>
+            {error && <Alert type="error" showIcon title={error} />}
           </div>
-          <p>{task?.force ? '请立即保存工作。' : '请保存工作。'}关闭此窗口后，{shutdown}任务会继续。</p>
-          {error && <Alert type="error" showIcon title={error} />}
-          <Space wrap className="justify-center">
+          <Space wrap className="reminder-actions">
             <Button danger disabled={disabled} onClick={() => void act()}>取消任务</Button>
             <Space.Compact>
               <Button type="primary" disabled={disabled} onClick={() => void act(5)}>延后 5 分钟</Button>

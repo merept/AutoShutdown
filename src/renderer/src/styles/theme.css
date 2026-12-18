@@ -9,6 +9,11 @@
   --secondary-text: #595959;
   --hint-text: #8c8c8c;
   --accent-text: #1677ff;
+  --task-amber: #be7000;
+  --task-progress-orange: #e87900;
+  --task-progress-red: #dc2947;
+  --task-warning-background: #fffbe6;
+  --task-warning-border: #ffe58f;
   --divider: #e1e8ef;
   --sidebar-divider: #dce4ed;
   --menu-hover: #e1e9f3;
@@ -36,6 +41,11 @@
   --secondary-text: #c0cad8;
   --hint-text: #a1adbe;
   --accent-text: #69a9ff;
+  --task-amber: #ffc069;
+  --task-progress-orange: #ff9c42;
+  --task-progress-red: #ff5e75;
+  --task-warning-background: #2b2111;
+  --task-warning-border: #594214;
   --divider: #303b4a;
   --sidebar-divider: #303b4a;
   --menu-hover: #2b3748;

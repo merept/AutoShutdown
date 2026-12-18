@@ -6,7 +6,7 @@ import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Tag } from 
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import HoverPopover from './HoverPopover'
-import RemainingTime from './RemainingTime'
+import TaskCountdownCard from './TaskCountdownCard'
 import SchedulePresets, { durationFields } from './SchedulePresets'
 import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
 import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
@@ -71,9 +71,6 @@ export default function SchedulePanel({
   const preview = mode === 'countdown'
     ? now + durationInSeconds(duration) * 1000
     : date?.valueOf()
-  const remainingPercent = !executing && startedAt != null && targetAt != null && targetAt > startedAt
-    ? Math.min(100, Math.max(0, (targetAt - now) / (targetAt - startedAt) * 100))
-    : 0
 
   function selectPreset(seconds: number) {
     if (mode === 'datetime') {
@@ -94,23 +91,21 @@ export default function SchedulePanel({
     <>
       {taskActive ? (
         <section key="task" className="mode-panel schedule-panel" aria-labelledby="running-task-title">
-          <div className="time-card running-task">
-            <div className="running-task-header">
-              <h2 id="running-task-title">{executing ? `正在请求${shutdown}` : `${shutdown}任务已启动`}</h2>
-              <Tag color={force ? 'red' : 'blue'}>{executing ? '执行中' : '计时中'}</Tag>
-            </div>
-            <div className="running-task-time">
-              <div className="text-xs text-(--muted-text)">{executing ? `请等待 Windows 完成${shutdown}` : `距离${shutdown}还有`}</div>
-              <div className="countdown running-task-countdown text-(--accent-text)">
-                {executing ? `正在${shutdown}` : <RemainingTime targetAt={targetAt!} now={now} />}
+          <TaskCountdownCard
+            actionLabel={shutdown}
+            now={now}
+            startedAt={startedAt}
+            targetAt={targetAt}
+            executing={executing}
+            header={
+              <div className="running-task-header">
+                <h2 id="running-task-title">{executing ? `正在请求${shutdown}` : `${shutdown}任务已启动`}</h2>
+                <Tag color={force ? 'red' : 'blue'}>{executing ? '执行中' : '计时中'}</Tag>
               </div>
-              {targetAt != null && (
-                <div className="text-sm text-(--secondary-text)">预计执行 <span className="ml-1">{formatShutdownTime(targetAt)}</span></div>
-              )}
-            </div>
-            <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
-            <progress className="running-task-progress" max={100} value={remainingPercent} aria-label="任务剩余进度" />
-          </div>
+            }
+          >
+            <Alert className="running-task-warning" type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
+          </TaskCountdownCard>
           <Button
             className="running-task-cancel"
             block

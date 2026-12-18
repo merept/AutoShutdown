@@ -74,7 +74,7 @@ fn show(app: &AppHandle, title: &str) -> tauri::Result<()> {
         let dev_url = app.config().build.dev_url.clone();
         let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
             .title(title)
-            .inner_size(440.0, 322.0)
+            .inner_size(440.0, 346.0)
             .decorations(false)
             .transparent(true)
             .background_color(tauri::window::Color(0, 0, 0, 0))

@@ -108,13 +108,23 @@
   height: var(--running-task-progress-height);
   margin: 0;
   border: 0;
+  color: var(--accent-text);
+  transform-origin: bottom;
+}
+.running-task-progress[data-near-deadline='true'] {
+  color: color-mix(in srgb, var(--task-progress-orange), var(--task-progress-red) max(0%, calc(var(--task-urgency) * 2 - 100%)));
 }
 .running-task-progress::-webkit-progress-bar {
   background: transparent;
 }
 .running-task-progress::-webkit-progress-value {
-  background: var(--accent-text);
+  background-color: currentColor;
   transition: width 250ms linear;
+}
+.running-task .running-task-warning.ant-alert-warning {
+  background-color: color-mix(in srgb, var(--task-amber) calc(var(--task-urgency) * .12), var(--task-warning-background));
+  border-color: color-mix(in srgb, var(--task-amber) calc(var(--task-urgency) * .55), var(--task-warning-border));
+  transition: background-color 250ms linear, border-color 250ms linear;
 }
 @media (prefers-reduced-motion: reduce) {
   .running-task-progress::-webkit-progress-value {
@@ -123,6 +133,43 @@
 }
 .running-task-cancel {
   margin-top: 14px;
+}
+
+.reminder-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 14px 20px 0;
+}
+.reminder-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.reminder-body .running-task {
+  --running-task-inset: 18px;
+  --running-task-warning-gap: 16px;
+}
+.reminder-body .running-task-time {
+  gap: 9px;
+  padding-block-start: 0;
+}
+.reminder-body .running-task-countdown {
+  font-size: clamp(26px, 9vw, 42px);
+}
+.reminder-body .running-task-warning {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.reminder-body > .ant-alert {
+  margin-top: 8px;
+}
+.reminder-actions {
+  flex: 1 0 auto;
+  min-height: 56px;
+  align-content: center;
+  justify-content: center;
 }
 
 .schedule-panel .ant-btn:focus-visible {
