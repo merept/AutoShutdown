@@ -8,6 +8,17 @@
 @import './styles/title-bar.css';
 @import './styles/schedule.css';
 
+body {
+  user-select: none;
+}
+
+input,
+textarea,
+.release-notes-selectable,
+.release-notes-selectable * {
+  user-select: text;
+}
+
 .release-notes code,
 .release-notes pre {
   font-family: Consolas, 'Cascadia Mono', ui-monospace, monospace;

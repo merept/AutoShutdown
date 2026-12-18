@@ -202,6 +202,7 @@ export default function SettingsPanel({
         <p>© {new Date().getFullYear()} {author}</p>
       </div>
       <Modal
+        className="release-notes-selectable"
         title={`版本 ${version} 更新日志`}
         open={releaseNotesOpen}
         onCancel={() => setReleaseNotesOpen(false)}

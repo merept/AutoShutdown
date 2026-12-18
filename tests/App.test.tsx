@@ -202,6 +202,7 @@ it('可离线查看当前版本的更新日志', async () => {
   await user.click(await screen.findByRole('button', { name: '设置' }))
   await user.click(screen.getByRole('button', { name: '查看更新日志' }))
   const dialog = within(await screen.findByRole('dialog', { name: `版本 ${version} 更新日志` }))
+  expect(dialog.getByRole('list').closest('.release-notes-selectable')).not.toBeNull()
   const items = releaseNotes.match(/^- .+/gm) ?? []
   expect(dialog.getAllByRole('listitem')).toHaveLength(items.length)
   expect(api.updates!.check).not.toHaveBeenCalled()
@@ -218,6 +219,7 @@ it('手动检查在弹窗显示更新说明，并按版本号请求安装', asyn
   await user.click(screen.getByRole('button', { name: '检查更新' }))
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
   const list = within(prompt.getByRole('region', { name: '更新内容' })).getByRole('list')
+  expect(list.closest('.release-notes-selectable')).not.toBeNull()
   expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual([
     '修复窗口恢复问题',
     '优化更新检查'

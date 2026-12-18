@@ -10,6 +10,17 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { isTauri } from '@tauri-apps/api/core'
 import { createTauriAPI } from './tauri'
 import './style.css'
+
+document.addEventListener('contextmenu', event => event.preventDefault(), { capture: true })
+document.addEventListener('selectstart', event => {
+  const target = event.target instanceof Element
+    ? event.target
+    : event.target instanceof Node ? event.target.parentElement : null
+  if (!target?.closest('input, textarea, .release-notes-selectable')) {
+    event.preventDefault()
+  }
+}, { capture: true })
+
 if (isTauri()) {
   window.shutdownApp = createTauriAPI()
 }

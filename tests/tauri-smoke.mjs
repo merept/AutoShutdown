@@ -140,6 +140,14 @@ try {
   await capture('preview')
   const minutes = page.getByRole('spinbutton', { name: '分钟' })
   const minuteCard = page.locator('.time-card').filter({ has: minutes })
+  const minuteBounds = await minutes.boundingBox()
+  const minuteCenter = minuteBounds.x + minuteBounds.width / 2
+  const minuteBaseline = minuteBounds.y + minuteBounds.height / 2
+  await page.mouse.move(minuteCenter - 22, minuteBaseline)
+  await page.mouse.down()
+  await page.mouse.move(minuteCenter + 22, minuteBaseline, { steps: 6 })
+  await page.mouse.up()
+  assert.ok(await minutes.evaluate(input => input.selectionEnd > input.selectionStart))
   await minutes.hover()
   await minutes.focus()
   await expect(minuteCard).toHaveCSS('border-top-color', 'rgb(136, 173, 216)')
@@ -153,6 +161,37 @@ try {
 
   await button('设置').click()
   await expect(page.getByRole('heading', { name: '设置' })).toBeVisible()
+  const selectionEvents = locator => locator.evaluate(element => ({
+    contextMenuAllowed: element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    selectionAllowed: element.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }))
+  }))
+  assert.deepEqual(await selectionEvents(page.getByRole('heading', { name: '设置' })), {
+    contextMenuAllowed: false, selectionAllowed: false
+  })
+  await button('查看更新日志').click()
+  const releaseNotesDialog = page.getByRole('dialog', { name: /版本 .* 更新日志/ })
+  const releaseText = releaseNotesDialog.locator('.release-notes')
+  await expect(releaseText).toHaveCSS('user-select', 'text')
+  assert.deepEqual(await selectionEvents(releaseText), { contextMenuAllowed: false, selectionAllowed: true })
+  const firstReleaseWord = releaseText.locator('li strong').first()
+  await firstReleaseWord.hover()
+  const releaseWordBounds = await firstReleaseWord.boundingBox()
+  const releaseX = releaseWordBounds.x + 2
+  const releaseY = releaseWordBounds.y + releaseWordBounds.height / 2
+  await page.mouse.move(releaseX, releaseY)
+  await page.mouse.down()
+  await page.mouse.move(releaseX + releaseWordBounds.width + 25, releaseY, { steps: 6 })
+  await page.mouse.up()
+  const releaseSelection = await page.evaluate(() => {
+    const selection = window.getSelection()
+    return {
+      anchorInReleaseText: Boolean(selection.anchorNode?.parentElement?.closest('.release-notes li')),
+      text: selection.toString().trim()
+    }
+  })
+  assert.ok(releaseSelection.anchorInReleaseText && releaseSelection.text, JSON.stringify(releaseSelection))
+  await releaseNotesDialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await expect(releaseNotesDialog).toBeHidden()
   const sidebarLayout = page.locator('.app-layout')
   await expect(sidebar.getByRole('button').first()).toHaveAccessibleName('折叠侧栏')
   await expect(button('折叠侧栏')).toHaveCSS('width', '40px')

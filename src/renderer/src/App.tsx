@@ -617,6 +617,7 @@ export default function App() {
           onWindowClose={(action, remember) => void requestWindowClose(action, remember)}
         />
         <Modal
+          className="release-notes-selectable"
           title={`发现新版本 ${availableUpdate?.version ?? ''}`}
           open={availableUpdate !== null}
           okText="下载并安装"
