@@ -38,6 +38,12 @@ button, input {
   margin-bottom: 20px;
 }
 
+@media (max-width: 720px) {
+  .main-content {
+    padding: 20px 16px 18px;
+  }
+}
+
 .mode-panel {
   animation: show-mode 200ms ease-out;
 }

@@ -1,3 +1,27 @@
+.schedule-panel {
+  container-type: inline-size;
+}
+.duration-grid,
+.schedule-actions {
+  display: grid;
+  min-width: 0;
+}
+.duration-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 3cqi, 16px);
+}
+.schedule-actions {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.schedule-actions .schedule-start {
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
+  padding-block: 7px;
+  white-space: normal;
+}
+
 .time-input.ant-input-number {
   width: 100%;
 }
@@ -7,7 +31,13 @@
   background: var(--card-background);
   box-shadow: 0 2px 8px var(--card-shadow);
 }
-.time-card:focus-within {
+.schedule-panel .time-card {
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.schedule-panel .time-card:not(.running-task):hover {
+  border-color: var(--card-focus-border);
+}
+.time-card:not(.running-task):focus-within {
   border-color: var(--card-focus-border);
   background: var(--card-focus-background);
   box-shadow: 0 2px 8px var(--card-shadow);
@@ -20,7 +50,7 @@
 .time-input .ant-input-number-input {
   height: 58px;
   text-align: center;
-  font-size: 30px;
+  font-size: clamp(21px, 7cqi, 30px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -30,6 +60,53 @@
 .countdown {
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
+}
+
+.running-task {
+  padding: clamp(12px, 4cqi, 24px);
+}
+.running-task-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.running-task-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.running-task-header .ant-tag {
+  margin: 0;
+}
+.running-task-time {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: clamp(20px, 6cqi, 38px) 0;
+  text-align: center;
+}
+.running-task-countdown {
+  min-width: 0;
+  font-size: clamp(26px, 10cqi, 52px);
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.running-task-footer {
+  display: grid;
+  gap: 14px;
+}
+
+.schedule-panel .ant-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.app-shell[data-window-material='acrylic'] .removable-duration > .ant-btn:not(:disabled):is(:hover, :focus-visible) {
+  background-color: var(--menu-hover);
+}
+.app-shell[data-window-material='acrylic'] .removable-duration > .ant-btn:not(:disabled):active {
+  background-color: var(--menu-selected);
 }
 
 .remaining-time {
@@ -89,4 +166,5 @@
 
 .remove-duration:focus-visible {
   outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }

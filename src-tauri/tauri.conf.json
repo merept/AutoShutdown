@@ -16,7 +16,7 @@
       "title": "自动关机",
       "width": 960,
       "height": 720,
-      "minWidth": 640,
+      "minWidth": 520,
       "minHeight": 640,
       "center": true,
       "decorations": false,

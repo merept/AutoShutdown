@@ -89,39 +89,43 @@ export default function SchedulePanel({
   return (
     <>
       {taskActive ? (
-        <section key="task" className="mode-panel">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">{executing ? `正在请求${shutdown}` : `${shutdown}任务已启动`}</span>
-            <Tag color={force ? 'red' : 'blue'}>{executing ? '执行中' : '计时中'}</Tag>
-          </div>
-          <div className="time-card my-4 py-7 text-center">
-            <div className="text-xs text-(--muted-text)">{executing ? `请等待 Windows 完成${shutdown}` : `距离${shutdown}还有`}</div>
-            <div className="countdown mt-3 text-[52px] font-semibold tracking-tight text-(--accent-text)">
-              {executing ? `正在${shutdown}` : <RemainingTime targetAt={targetAt!} now={now} />}
+        <section key="task" className="mode-panel schedule-panel" aria-labelledby="running-task-title">
+          <div className="time-card running-task">
+            <div className="running-task-header">
+              <h2 id="running-task-title">{executing ? `正在请求${shutdown}` : `${shutdown}任务已启动`}</h2>
+              <Tag color={force ? 'red' : 'blue'}>{executing ? '执行中' : '计时中'}</Tag>
             </div>
-            <div className="mt-2 text-sm text-(--secondary-text)">{targetAt && formatShutdownTime(targetAt)}</div>
+            <div className="running-task-time">
+              <div className="text-xs text-(--muted-text)">{executing ? `请等待 Windows 完成${shutdown}` : `距离${shutdown}还有`}</div>
+              <div className="countdown running-task-countdown text-(--accent-text)">
+                {executing ? `正在${shutdown}` : <RemainingTime targetAt={targetAt!} now={now} />}
+              </div>
+              {targetAt != null && (
+                <div className="text-sm text-(--secondary-text)">预计执行 <span className="ml-1">{formatShutdownTime(targetAt)}</span></div>
+              )}
+            </div>
+            <div className="running-task-footer">
+              <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
+              <Button
+                block
+                size="large"
+                disabled={executing || busy}
+                loading={busy}
+                onClick={onCancel}
+              >
+                取消{shutdown}任务
+              </Button>
+            </div>
           </div>
-          <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
-          <Button
-            className="mt-5"
-            block
-            size="large"
-            aria-label={`取消${shutdown}任务`}
-            disabled={executing || busy}
-            loading={busy}
-            onClick={onCancel}
-          >
-            取消{shutdown}任务
-          </Button>
         </section>
       ) : (
-        <section key={mode} className="mode-panel">
+        <section key={mode} className="mode-panel schedule-panel">
           <div className="pb-5">
             <div className="mb-3 text-sm font-medium">
               {mode === 'countdown' ? '设置倒计时时长' : '设置关机日期和时间'}
             </div>
             {mode === 'countdown' ? (
-              <div className="grid grid-cols-3 gap-4">
+              <div className="duration-grid">
                 {durationFields.map(({ key, label }) => (
                   <div className="time-card duration-card relative pb-3" key={key}>
                     <HoverPopover content={`清空${label}`}>
@@ -185,9 +189,9 @@ export default function SchedulePanel({
               </span>
             </span>
           </div>
-          <div className="flex gap-2">
+          <div className="schedule-actions">
             <Button
-              className="grow"
+              className="schedule-start"
               type="primary"
               size="large"
               danger={selected.force}
@@ -256,8 +260,12 @@ export default function SchedulePanel({
         <SafetyOutlined className="mt-1" />
         <span>
           最小化到托盘后，{shutdown}任务会继续运行。
-          <br />
-          {suspends ? `到时电脑将进入${shutdown}状态` : `到时会自动${shutdown}，未保存内容可能丢失`}
+          {!taskActive && (
+            <>
+              <br />
+              {suspends ? `到时电脑将进入${shutdown}状态` : `到时会自动${shutdown}，未保存内容可能丢失`}
+            </>
+          )}
         </span>
       </div>
       {taskActive && (

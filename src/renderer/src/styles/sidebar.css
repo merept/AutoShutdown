@@ -53,9 +53,6 @@
   opacity: 0;
   transition-delay: 0ms;
 }
-.app-layout[data-sidebar-collapsed='true'] .schedule-menu-item:focus-visible {
-  outline-offset: -2px;
-}
 @media (prefers-reduced-motion: reduce) {
   .schedule-menu-label {
     transition: none;
@@ -69,6 +66,9 @@
 .schedule-menu-item:hover:not(:disabled) {
   background: var(--menu-hover);
 }
+.schedule-menu-item:active:not(:disabled) {
+  background: var(--menu-selected);
+}
 .schedule-menu-item[aria-pressed='true']::before {
   position: absolute;
   left: 0;
@@ -80,13 +80,10 @@
 }
 .schedule-menu-item:focus-visible {
   outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
-.app-shell[data-window-material='acrylic'] .schedule-menu-item:focus-visible {
   outline-offset: -2px;
 }
-.app-shell[data-window-material='acrylic'] .schedule-menu-item:focus-visible:not([aria-pressed='true']) {
+
+.schedule-menu-item:focus-visible:not([aria-pressed='true'], :active) {
   background: var(--menu-hover);
 }
 

@@ -39,6 +39,9 @@
 .window-button:is(:hover, [data-snap-hovered='true']) :is(.anticon, .window-caption-icon) {
   scale: 1.15;
 }
+.window-button:active :is(.anticon, .window-caption-icon) {
+  scale: 1;
+}
 .window-close:hover .window-caption-icon {
   color: var(--window-close-hover-text);
 }

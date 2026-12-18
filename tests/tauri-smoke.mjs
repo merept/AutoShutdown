@@ -107,6 +107,36 @@ try {
   await expect(sidebar.getByText('本机数据')).toHaveCount(0)
   await expect(page.locator('.time-card')).toHaveCount(3)
   await expect(page.getByText('一次设置一个任务，开始后可随时取消')).toHaveCount(0)
+  const emulation = await context.newCDPSession(page)
+  const checkNarrowSchedule = async check => {
+    await emulation.send('Emulation.setDeviceMetricsOverride', {
+      width: 520, height: 640, deviceScaleFactor: 1, mobile: false
+    })
+    try {
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(520)
+      await check()
+      const horizontalOverflow = await page.locator('.app-main').evaluate(element => element.scrollWidth - element.clientWidth)
+      assert.ok(horizontalOverflow <= 1, `窄窗口内容横向溢出 ${horizontalOverflow}px`)
+    } finally {
+      await emulation.send('Emulation.clearDeviceMetricsOverride')
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    }
+  }
+  await checkNarrowSchedule(async () => {
+    await expect(page.getByRole('spinbutton', { name: '分钟' })).toBeVisible()
+    await expect(button('开始关机任务')).toBeInViewport()
+    await button('定时关机').click()
+    const dateField = page.getByRole('textbox', { name: '关机日期和时间' })
+    await dateField.click()
+    const picker = page.locator('.ant-picker-dropdown:visible')
+    await expect(picker).toBeVisible()
+    await expect.poll(async () => {
+      const box = await picker.boundingBox()
+      return Boolean(box && box.x >= -1 && box.x + box.width <= 521)
+    }).toBe(true)
+    await dateField.press('Escape')
+    await button('倒计时关机').click()
+  })
   await capture('preview')
   const minutes = page.getByRole('spinbutton', { name: '分钟' })
   const minuteCard = page.locator('.time-card').filter({ has: minutes })
@@ -311,6 +341,12 @@ try {
   assert.equal((await snapshot()).value.task.task.skipWhenBusy, true)
   await expect(button('取消关机任务')).toBeEnabled()
   await expect(page.getByRole('dialog')).toBeHidden()
+  await checkNarrowSchedule(async () => {
+    const task = page.getByRole('region', { name: '关机任务已启动' })
+    await expect(task.getByText('预计执行', { exact: false })).toBeVisible()
+    await expect(task.getByRole('button', { name: '取消关机任务' })).toBeInViewport()
+  })
+  await emulation.detach()
   await capture('preview-running')
   sendWindowMessage(0x10)
   const inquiry = page.getByRole('dialog', { name: '关闭窗口' })
