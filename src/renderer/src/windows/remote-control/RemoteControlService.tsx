@@ -82,7 +82,7 @@ export default function RemoteControlService() {
             break
           case 'pair.request':
             setPin('')
-            setRequests(previous => [...previous, { id: message.id, browser: message.browser }])
+            setRequests(previous => [...previous, { id: message.id, accountLabel: message.accountLabel }])
             break
           case 'pair.controllers':
             setControllers(message.controllers)

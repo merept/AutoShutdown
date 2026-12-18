@@ -1,4 +1,4 @@
-import { ClockCircleFilled, UserOutlined } from '@ant-design/icons'
+import { ClockCircleFilled, LinkOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -51,7 +51,7 @@ export default function TitleBar({
               aria-label="远程控制"
               onClick={onRemoteControl}
             >
-              <UserOutlined />
+              <LinkOutlined />
             </button>
           </HoverPopover>
         )}

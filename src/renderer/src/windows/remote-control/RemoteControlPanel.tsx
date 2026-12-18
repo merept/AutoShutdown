@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
-import { KeyOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
+import { KeyOutlined, LinkOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
 import { Alert, Avatar, Badge, Button, Card, ConfigProvider, Empty, Popconfirm, Space, Switch, Typography, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import type { AppTheme, WindowMaterial } from '../../../../shared/contracts'
@@ -85,7 +85,7 @@ export default function RemoteControlPanel() {
       >
         <TitleBar
           title="远程控制"
-          brandIcon={<UserOutlined className="text-lg text-[#1677ff]" />}
+          brandIcon={<LinkOutlined className="text-lg text-[#1677ff]" />}
           onClose={() => void invoke('close_remote_window').catch(() => setWindowError('无法关闭远程控制窗口。'))}
         />
         <main className="remote-window-content">
@@ -117,7 +117,7 @@ export default function RemoteControlPanel() {
               size="small"
               type={pin ? 'default' : 'primary'}
               icon={<KeyOutlined />}
-              disabled={!online}
+              disabled={!online || controllers.length > 0}
               onClick={() => send({ type: 'pair.open' })}
             >
               {pin ? '重新生成 PIN' : '生成配对 PIN'}
@@ -130,7 +130,8 @@ export default function RemoteControlPanel() {
               </div>
             ) : requests.length === 0 && (
               <Typography.Text type="secondary">
-                {online ? '生成 PIN 后，在远控网页输入并确认授权。' : '开启远控并连接服务后即可配对。'}
+                {controllers.length ? '此电脑已绑定账号，解绑后可以换绑。'
+                  : online ? '登录远控网页，输入 PIN 后在此确认绑定。' : '开启远控并连接服务后即可配对。'}
               </Typography.Text>
             )}
             {requests.map(request => (
@@ -139,40 +140,41 @@ export default function RemoteControlPanel() {
                 className="remote-pair-request"
                 type="info"
                 showIcon
-                title={`浏览器 ${request.browser} 请求控制`}
+                title={`账号 ${request.accountLabel} 请求绑定`}
                 action={<Space size={6}>
                   <Button size="small" onClick={() => send({ type: 'pair.decide', id: request.id, accepted: false })}>拒绝</Button>
-                  <Button size="small" type="primary" onClick={() => send({ type: 'pair.decide', id: request.id, accepted: true })}>允许控制</Button>
+                  <Button size="small" type="primary" onClick={() => send({ type: 'pair.decide', id: request.id, accepted: true })}>允许绑定</Button>
                 </Space>}
               />
             ))}
           </Card>
-          <Card size="small" title="已授权浏览器" extra={<Typography.Text type="secondary">{controllers.length}</Typography.Text>}>
+          <Card size="small" title="已绑定账号">
             {controllers.length ? (
               <ul className="remote-controller-list">
                 {controllers.map(controller => (
                   <li key={controller.id} className="remote-window-row">
                     <Space>
                       <Avatar size="small" icon={<UserOutlined />} />
-                      <Typography.Text>{`浏览器 ${controller.label}`}</Typography.Text>
+                      <Typography.Text>{controller.label}</Typography.Text>
                     </Space>
                     <Popconfirm
-                      title="撤销此浏览器的控制权限？"
-                      okText="撤销"
+                      title="解绑此账号？"
+                      description="已接收的任务仍会在本机继续执行。"
+                      okText="解绑"
                       cancelText="返回"
-                      onConfirm={() => send({ type: 'pair.revoke', browser: controller.id })}
+                      onConfirm={() => send({ type: 'pair.revoke', accountId: controller.id })}
                     >
                       <Button
                         type="text"
                         size="small"
                         danger
                         disabled={!online}
-                      >撤销授权</Button>
+                      >解绑账号</Button>
                     </Popconfirm>
                   </li>
                 ))}
               </ul>
-            ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已授权浏览器" />}
+            ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未绑定账号" />}
           </Card>
         </main>
       </div>
