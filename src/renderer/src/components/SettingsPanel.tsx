@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select, Slider } from 'antd'
 import { useState, type Ref } from 'react'
 import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress, WindowMaterial } from '../../../shared/contracts'
 import { author, version } from '../../../../package.json'
@@ -25,6 +25,9 @@ type SettingsPanelProps = {
   onOpenLogs?: () => void
   onRestoreWarning: () => void
   onCloseBehaviorChange: (value: CloseBehavior) => void
+  acrylicOpacity: number
+  onOpacityPreview: (value: number | null) => void
+  onOpacitySave: (value: number) => void
   onWindowMaterialChange: (value: WindowMaterial) => void
   onThemeChange: (value: AppTheme) => void
   onSleepRecoveryChange: (value: SleepRecovery) => void
@@ -45,6 +48,9 @@ export default function SettingsPanel({
   sleepRecoveryHeadingRef,
   onRestoreWarning,
   onCloseBehaviorChange,
+  acrylicOpacity,
+  onOpacityPreview,
+  onOpacitySave,
   onWindowMaterialChange,
   onThemeChange,
   onSleepRecoveryChange,
@@ -135,6 +141,22 @@ export default function SettingsPanel({
               onChange={onWindowMaterialChange}
             />
           </div>
+          {preferences?.windowMaterial === 'acrylic' && (
+            <div className="appearance-opacity">
+              <div className="appearance-option">
+                <span id="acrylic-opacity-label">不透明度</span>
+                <span>{acrylicOpacity}%</span>
+              </div>
+              <Slider
+                ariaLabelledByForHandle="acrylic-opacity-label"
+                ariaValueTextFormatterForHandle={value => `${value}%`}
+                value={acrylicOpacity}
+                onChange={onOpacityPreview}
+                onChangeComplete={onOpacitySave}
+                tooltip={{ open: false }}
+              />
+            </div>
+          )}
         </div>
       </section>
       <div className="settings-row">

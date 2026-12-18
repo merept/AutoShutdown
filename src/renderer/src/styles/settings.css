@@ -45,23 +45,26 @@
   margin-top: 12px;
 }
 .appearance-options {
-  margin-top: 4px;
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
 }
 .appearance-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 8px 0;
+  min-height: 32px;
 }
-.appearance-option:last-child {
-  padding-bottom: 0;
-}
-.appearance-option label {
+.appearance-option label,
+.appearance-opacity .appearance-option {
   color: var(--secondary-text);
   font-size: 13px;
   font-weight: 600;
 }
 .appearance-option .ant-select {
   width: 144px;
+}
+.appearance-opacity .ant-slider {
+  margin-block: 7px 0;
 }

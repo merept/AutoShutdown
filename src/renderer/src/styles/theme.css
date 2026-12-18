@@ -55,14 +55,14 @@
   --sidebar-divider: rgb(64 83 110 / 35%);
   --menu-hover: rgb(255 255 255 / 36%);
   --menu-selected: rgb(164 200 255 / 34%);
-  background: rgb(255 255 255 / 60%);
+  background: rgb(255 255 255 / var(--acrylic-opacity, 60%));
 }
 .app-shell[data-window-material='acrylic'][data-app-theme='dark'] {
   --main-background: #191f29;
   --sidebar-divider: rgb(182 201 227 / 38%);
   --menu-hover: rgb(204 222 251 / 14%);
   --menu-selected: rgb(75 142 232 / 28%);
-  background: rgb(37 45 57 / 69%);
+  background: rgb(37 45 57 / var(--acrylic-opacity, 69%));
 }
 
 body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
@@ -109,7 +109,7 @@ body:has([data-popup-material='acrylic'])
 .ant-select:not(.ant-select-disabled, .ant-select-status-error, .ant-select-status-warning):is(.ant-select-open, :active) {
   background-color: var(--acrylic-select-active);
 }
-body:has([data-popup-material='acrylic'])
+:is(body:has([data-popup-material='acrylic']), .appearance-options)
 .ant-select-single.ant-select-open .ant-select-content-has-value:not(.ant-select-content-has-search-value) {
   opacity: 1;
 }

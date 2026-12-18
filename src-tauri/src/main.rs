@@ -92,6 +92,7 @@ struct Preferences {
     close_behavior: CloseBehavior,
     app_theme: AppTheme,
     window_material: WindowMaterial,
+    acrylic_opacity: Option<u8>,
     sidebar_mode: SidebarMode,
     sleep_recovery: SleepRecovery,
     check_for_updates_on_startup: bool,
@@ -138,6 +139,7 @@ impl Default for Preferences {
             close_behavior: CloseBehavior::default(),
             app_theme: AppTheme::default(),
             window_material: WindowMaterial::default(),
+            acrylic_opacity: None,
             sidebar_mode: SidebarMode::default(),
             sleep_recovery: SleepRecovery::default(),
             check_for_updates_on_startup: false,
@@ -167,6 +169,7 @@ impl Preferences {
                 .unwrap_or_default(),
             window_material: serde_json::from_value(value["windowMaterial"].clone())
                 .unwrap_or_default(),
+            acrylic_opacity: value["acrylicOpacity"].as_u64().filter(|value| *value <= 100).map(|value| value as u8),
             sidebar_mode: serde_json::from_value(value["sidebarMode"].clone()).unwrap_or_default(),
             sleep_recovery: serde_json::from_value::<SleepRecovery>(value["sleepRecovery"].clone())
                 .ok()
@@ -848,6 +851,24 @@ fn set_sidebar_mode(app: AppHandle, mode: SidebarMode) -> Result<Preferences, St
 }
 
 #[tauri::command]
+fn set_acrylic_opacity(app: AppHandle, opacity: u8) -> Result<Preferences, String> {
+    if opacity > 100 {
+        return Err("不透明度须在 0–100% 之间".into());
+    }
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        let preferences = Preferences {
+            acrylic_opacity: Some(opacity),
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
 fn set_window_material(app: AppHandle, material: WindowMaterial) -> Result<Preferences, String> {
     let window = app.get_webview_window("main").ok_or("主窗口尚未创建")?;
     let desktop = app.state::<Desktop>();
@@ -1198,6 +1219,7 @@ fn main() {
             set_app_theme,
             set_sidebar_mode,
             set_window_material,
+            set_acrylic_opacity,
             set_sleep_recovery,
             set_check_for_updates_on_startup,
             updates::check_for_update,

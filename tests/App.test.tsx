@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './setup'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ConfigProvider } from 'antd'
 import App from '../src/renderer/src/App'
@@ -29,6 +29,7 @@ beforeEach(() => {
     restoreWarning: vi.fn(async () => ({ ok: true as const, value: { ...value.preferences, skipWarning: false } })),
     setCloseBehavior: vi.fn(async behavior => ({ ok: true as const, value: { ...value.preferences, closeBehavior: behavior } })),
     setSidebarMode: vi.fn(async sidebarMode => ({ ok: true as const, value: { ...value.preferences, sidebarMode } })),
+    setAcrylicOpacity: vi.fn(async acrylicOpacity => ({ ok: true as const, value: { ...value.preferences, acrylicOpacity } })),
     setWindowMaterial: vi.fn(async windowMaterial => ({ ok: true as const, value: { ...value.preferences, windowMaterial } })),
     setAppTheme: vi.fn(async theme => ({ ok: true as const, value: { ...value.preferences, appTheme: theme } })),
     setSleepRecovery: vi.fn(async sleepRecovery => ({ ok: true as const, value: { ...value.preferences, sleepRecovery } })),
@@ -91,6 +92,54 @@ it('从设置切换纯色和亚克力窗口材质', async () => {
   await user.click(await screen.findByText('纯色', { selector: '.ant-select-item-option-content' }))
   expect(api.setWindowMaterial).toHaveBeenCalledWith('solid')
   await waitFor(() => expect(shell).toHaveAttribute('data-window-material', 'solid'))
+})
+
+it('外观设置后台保存时保持可交互，不透明度只在滑动结束后保存', async () => {
+  const user = userEvent.setup()
+  let finishTheme = () => {}
+  let finishMaterial = () => {}
+  let finishOpacity = () => {}
+  vi.mocked(api.setAppTheme).mockImplementationOnce(appTheme => new Promise(resolve => {
+    finishTheme = () => resolve({ ok: true, value: { ...value.preferences, appTheme } })
+  }))
+  vi.mocked(api.setWindowMaterial).mockImplementationOnce(windowMaterial => new Promise(resolve => {
+    finishMaterial = () => resolve({ ok: true, value: { ...value.preferences, windowMaterial } })
+  }))
+  vi.mocked(api.setAcrylicOpacity).mockImplementationOnce(acrylicOpacity => new Promise(resolve => {
+    finishOpacity = () => resolve({ ok: true, value: { ...value.preferences, acrylicOpacity } })
+  }))
+  const { container } = render(<App />)
+  const shell = container.querySelector<HTMLElement>('.app-shell')!
+  await user.click(await screen.findByRole('button', { name: '设置' }))
+  const theme = screen.getByRole('combobox', { name: '应用主题' })
+  const material = screen.getByRole('combobox', { name: '窗口材质' })
+  const sleep = screen.getByRole('radio', { name: '恢复后立即执行' })
+  expect(screen.queryByRole('slider', { name: '不透明度' })).toBeNull()
+  await user.click(theme)
+  await user.click(await screen.findByText('深色', { selector: '.ant-select-item-option-content' }))
+  expect(shell).toHaveAttribute('data-app-theme', 'dark')
+  expect(material).toBeEnabled()
+
+  await user.click(material)
+  await user.click(await screen.findByText('亚克力', { selector: '.ant-select-item-option-content' }))
+  const slider = await screen.findByRole('slider', { name: '不透明度' })
+  expect(theme).toBeEnabled()
+  expect(sleep).toBeEnabled()
+  await act(async () => finishTheme())
+  await act(async () => finishMaterial())
+  expect(shell).toHaveAttribute('data-window-material', 'acrylic')
+
+  fireEvent.keyDown(slider, { key: 'End', keyCode: 35 })
+  expect(slider).toHaveAttribute('aria-valuenow', '100')
+  expect(shell.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
+  expect(api.setAcrylicOpacity).not.toHaveBeenCalled()
+  fireEvent.keyUp(slider, { key: 'End', keyCode: 35 })
+  await waitFor(() => expect(api.setAcrylicOpacity).toHaveBeenCalledWith(100))
+  expect(sleep).toBeEnabled()
+  expect(theme).toBeEnabled()
+  expect(material).toBeEnabled()
+  await act(async () => finishOpacity())
+  expect(shell.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
 })
 
 it('从侧栏顶部切换折叠并通过图标导航', async () => {

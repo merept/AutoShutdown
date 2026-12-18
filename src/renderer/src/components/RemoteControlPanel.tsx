@@ -6,6 +6,7 @@ import zhCN from 'antd/locale/zh_CN'
 import type { AppTheme, WindowMaterial } from '../../../shared/contracts'
 import { remoteControlChannel, type RemoteControlAction, type RemoteControlMessage, type RemoteControlState } from '../remote-control-channel'
 import TitleBar from './TitleBar'
+import { acrylicStyle } from '../utils/acrylic'
 import './remote-control.css'
 
 const colorScheme = '(prefers-color-scheme: dark)'
@@ -19,6 +20,7 @@ export default function RemoteControlPanel() {
   }
   const [appTheme, setAppTheme] = useState<AppTheme>('system')
   const [material, setMaterial] = useState<WindowMaterial>('solid')
+  const [opacity, setOpacity] = useState<number | null>()
   const [systemDark, setSystemDark] = useState(() => matchMedia(colorScheme).matches)
   const dark = appTheme === 'dark' || (appTheme === 'system' && systemDark)
 
@@ -32,11 +34,13 @@ export default function RemoteControlPanel() {
       received = true
       setAppTheme(snapshot.preferences.appTheme)
       setMaterial(snapshot.preferences.windowMaterial ?? 'solid')
+      setOpacity(snapshot.preferences.acrylicOpacity)
     })
     void window.shutdownApp.getSnapshot().then(result => {
       if (active && !received && result.ok) {
         setAppTheme(result.value.preferences.appTheme)
         setMaterial(result.value.preferences.windowMaterial ?? 'solid')
+        setOpacity(result.value.preferences.acrylicOpacity)
       }
     })
     return () => {
@@ -72,7 +76,7 @@ export default function RemoteControlPanel() {
       token: { colorPrimary: '#1677ff', borderRadius: 10, fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif' }
     }}>
       <div className="app-shell remote-window" data-app-theme={dark ? 'dark' : 'light'}
-        data-window-material={material} data-popup-material={material}>
+        data-window-material={material} data-popup-material={material} style={acrylicStyle(opacity)}>
         <TitleBar
           title="远程控制"
           brandIcon={<UserOutlined className="text-lg text-[#1677ff]" />}

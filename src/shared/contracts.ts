@@ -26,6 +26,7 @@ export type Preferences = {
   closeBehavior: CloseBehavior
   appTheme: AppTheme
   windowMaterial?: WindowMaterial
+  acrylicOpacity?: number | null
   sidebarMode?: SidebarMode
   sleepRecovery: SleepRecovery
   checkForUpdatesOnStartup: boolean
@@ -57,6 +58,7 @@ export interface ShutdownAppAPI {
   restoreWarning(): Promise<Result<Preferences>>
   setCloseBehavior(behavior: CloseBehavior): Promise<Result<Preferences>>
   setSidebarMode(mode: SidebarMode): Promise<Result<Preferences>>
+  setAcrylicOpacity(opacity: number): Promise<Result<Preferences>>
   setWindowMaterial(material: WindowMaterial): Promise<Result<Preferences>>
   setAppTheme(theme: AppTheme): Promise<Result<Preferences>>
   setSleepRecovery(recovery: SleepRecovery): Promise<Result<Preferences>>

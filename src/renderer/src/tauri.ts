@@ -45,6 +45,7 @@ export function createTauriAPI(): ShutdownAppAPI {
     restoreWarning: () => call('restore_warning'),
     setCloseBehavior: behavior => call('set_close_behavior', { behavior }),
     setSidebarMode: mode => call('set_sidebar_mode', { mode }),
+    setAcrylicOpacity: opacity => call('set_acrylic_opacity', { opacity }),
     setWindowMaterial: material => call('set_window_material', { material }),
     setAppTheme: theme => call('set_app_theme', { theme }),
     setSleepRecovery: recovery => call('set_sleep_recovery', { recovery }),

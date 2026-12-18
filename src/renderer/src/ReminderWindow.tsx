@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { AppSnapshot } from '../../shared/contracts'
 import TitleBar from './components/TitleBar'
 import RemainingTime from './components/RemainingTime'
+import { acrylicStyle } from './utils/acrylic'
 
 export default function ReminderWindow() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null)
@@ -62,7 +63,7 @@ export default function ReminderWindow() {
   return (
     <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
       <div className="app-shell reminder-shell flex flex-col" data-app-theme={dark ? 'dark' : 'light'}
-        data-window-material={material} data-popup-material={material}>
+        data-window-material={material} data-popup-material={material} style={acrylicStyle(snapshot?.preferences.acrylicOpacity)}>
         <TitleBar title={`即将${shutdown}`} onClose={() => void invoke('dismiss_reminder').catch(() => {
           setError('无法关闭提醒窗口，请重试')
         })} />
