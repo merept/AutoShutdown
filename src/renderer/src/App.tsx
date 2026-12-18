@@ -4,21 +4,22 @@ import { isTauri, invoke } from '@tauri-apps/api/core'
 import zhCN from 'antd/locale/zh_CN'
 import type { Dayjs } from 'dayjs'
 import type { AppSnapshot, AvailableUpdate, CloseBehavior, CountdownEdit, PowerAction, Preferences, SavedSchedule, Result, ScheduleRequest, SleepRecovery, TaskSnapshot, UpdateProgress, WindowCloseAction } from '../../shared/contracts'
-import AppDialogs from './components/AppDialogs'
-import PageAlert from './components/PageAlert'
-import { call } from './tauri'
-import SchedulePanel from './components/SchedulePanel'
-import ReleaseNotes from './components/ReleaseNotes'
-import SettingsPanel from './components/SettingsPanel'
-import Sidebar from './components/Sidebar'
-import TitleBar from './components/TitleBar'
-import { acrylicStyle } from './utils/acrylic'
-import { durationInSeconds, type Duration } from './utils/scheduleTime'
-
-import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from './utils/powerAction'
+import AppDialogs from '@/components/common/AppDialogs'
+import PageAlert from '@/components/common/PageAlert'
+import { call } from '@/tauri'
+import SchedulePanel from '@/components/schedule/SchedulePanel'
+import ReleaseNotes from '@/components/settings/ReleaseNotes'
+import SettingsPanel from '@/components/settings/SettingsPanel'
+import Sidebar from '@/components/layout/Sidebar'
+import TitleBar from '@/components/layout/TitleBar'
+import { acrylicStyle } from '@/utils/acrylic'
+import { powerChoices, powerLabel, supportsPowerAction } from '@/utils/powerAction'
+import { durationInSeconds } from '@/utils/scheduleTime'
+import type { PendingSchedule, StablePreference } from '@/types/app'
+import type { Duration } from '@/types/schedule'
+import type { PowerChoice } from '@/types/power-action'
 
 const colorScheme = '(prefers-color-scheme: dark)'
-type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup' | 'sidebarMode' | 'appTheme' | 'windowMaterial' | 'acrylicOpacity'
 
 function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean, action?: PowerAction) {
   const shutdown = powerLabel(action, force)
@@ -84,7 +85,7 @@ export default function App() {
     return true
   }
 
-  const [pending, setPending] = useState<{ request: ScheduleRequest; force: boolean; skipWhenBusy: boolean } | null>(null)
+  const [pending, setPending] = useState<PendingSchedule | null>(null)
   const [skip, setSkip] = useState(false)
   const [exit, setExit] = useState(false)
   const [closePrompt, setClosePrompt] = useState<'ask' | 'confirmExit' | null>(null)
@@ -437,10 +438,13 @@ export default function App() {
         }
       }}
     >
-      <div className="app-shell flex min-h-screen flex-col" data-app-theme={dark ? 'dark' : 'light'}
+      <div
+        className="app-shell flex min-h-screen flex-col"
+        data-app-theme={dark ? 'dark' : 'light'}
         data-window-material={snapshot?.preferences.windowMaterial ?? 'solid'}
         data-popup-material={snapshot?.preferences.windowMaterial ?? 'solid'}
-        style={acrylicStyle(opacity)}>
+        style={acrylicStyle(opacity)}
+      >
         <TitleBar
           state={snapshot?.window ?? { maximized: false }}
           onError={setError}
@@ -469,7 +473,12 @@ export default function App() {
           <main className="app-main">
             <div className="main-content mx-auto flex w-full max-w-[740px] flex-col">
               {error && (
-                <PageAlert key={`error:${error}`} type="error" title={error} afterClose={() => setError(null)} />
+                <PageAlert
+                  key={`error:${error}`}
+                  type="error"
+                  title={error}
+                  afterClose={() => setError(null)}
+                />
               )}
               {taskWarning && !taskWarningDismissed && (
                 <PageAlert key={`warning:${taskWarning}`} type="warning" title={taskWarning} />

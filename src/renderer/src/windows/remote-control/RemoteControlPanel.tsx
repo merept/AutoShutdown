@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { KeyOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
 import { Alert, Avatar, Badge, Button, Card, ConfigProvider, Empty, Popconfirm, Space, Switch, Typography, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import type { AppTheme, WindowMaterial } from '../../../shared/contracts'
-import { remoteControlChannel, type RemoteControlAction, type RemoteControlMessage, type RemoteControlState } from '../remote-control-channel'
-import TitleBar from './TitleBar'
-import { acrylicStyle } from '../utils/acrylic'
-import './remote-control.css'
+import type { AppTheme, WindowMaterial } from '../../../../shared/contracts'
+import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
+import TitleBar from '@/components/layout/TitleBar'
+import { acrylicStyle } from '@/utils/acrylic'
+import '@/styles/remote-control.css'
+import type { RemoteControlAction, RemoteControlMessage, RemoteControlState } from '@/types/remote-control'
 
 const colorScheme = '(prefers-color-scheme: dark)'
 
@@ -75,8 +76,13 @@ export default function RemoteControlPanel() {
       algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: { colorPrimary: '#1677ff', borderRadius: 10, fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif' }
     }}>
-      <div className="app-shell remote-window" data-app-theme={dark ? 'dark' : 'light'}
-        data-window-material={material} data-popup-material={material} style={acrylicStyle(opacity)}>
+      <div
+        className="app-shell remote-window"
+        data-app-theme={dark ? 'dark' : 'light'}
+        data-window-material={material}
+        data-popup-material={material}
+        style={acrylicStyle(opacity)}
+      >
         <TitleBar
           title="远程控制"
           brandIcon={<UserOutlined className="text-lg text-[#1677ff]" />}
@@ -86,19 +92,34 @@ export default function RemoteControlPanel() {
           <Card size="small" className="remote-connection-card">
             <div className="remote-window-row">
               <Space size={12}>
-                <Avatar shape="square" size={40} icon={<SafetyOutlined />} className="remote-connection-icon" />
+                <Avatar
+                  shape="square"
+                  size={40}
+                  icon={<SafetyOutlined />}
+                  className="remote-connection-icon"
+                />
                 <div>
                   <Typography.Text strong>本机远控</Typography.Text>
                   <div><Badge status={online ? 'success' : enabled ? 'processing' : 'default'} text={status} /></div>
                 </div>
               </Space>
-              <Switch aria-label="本机远控" checked={enabled} disabled={!state} onChange={next => send({ type: 'toggle', enabled: next })} />
+              <Switch
+                aria-label="本机远控"
+                checked={enabled}
+                disabled={!state}
+                onChange={next => send({ type: 'toggle', enabled: next })}
+              />
             </div>
           </Card>
           {(windowError || error) && <Alert type="error" title={windowError || error} showIcon />}
           <Card size="small" title="设备配对" extra={
-            <Button size="small" type={pin ? 'default' : 'primary'} icon={<KeyOutlined />} disabled={!online}
-              onClick={() => send({ type: 'pair.open' })}>
+            <Button
+              size="small"
+              type={pin ? 'default' : 'primary'}
+              icon={<KeyOutlined />}
+              disabled={!online}
+              onClick={() => send({ type: 'pair.open' })}
+            >
               {pin ? '重新生成 PIN' : '生成配对 PIN'}
             </Button>
           }>
@@ -113,7 +134,11 @@ export default function RemoteControlPanel() {
               </Typography.Text>
             )}
             {requests.map(request => (
-              <Alert key={request.id} className="remote-pair-request" type="info" showIcon
+              <Alert
+                key={request.id}
+                className="remote-pair-request"
+                type="info"
+                showIcon
                 title={`浏览器 ${request.browser} 请求控制`}
                 action={<Space size={6}>
                   <Button size="small" onClick={() => send({ type: 'pair.decide', id: request.id, accepted: false })}>拒绝</Button>
@@ -131,9 +156,18 @@ export default function RemoteControlPanel() {
                       <Avatar size="small" icon={<UserOutlined />} />
                       <Typography.Text>{`浏览器 ${controller.label}`}</Typography.Text>
                     </Space>
-                    <Popconfirm title="撤销此浏览器的控制权限？" okText="撤销" cancelText="返回"
-                      onConfirm={() => send({ type: 'pair.revoke', browser: controller.id })}>
-                      <Button type="text" size="small" danger disabled={!online}>撤销授权</Button>
+                    <Popconfirm
+                      title="撤销此浏览器的控制权限？"
+                      okText="撤销"
+                      cancelText="返回"
+                      onConfirm={() => send({ type: 'pair.revoke', browser: controller.id })}
+                    >
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        disabled={!online}
+                      >撤销授权</Button>
                     </Popconfirm>
                   </li>
                 ))}

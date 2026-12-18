@@ -1,38 +1,32 @@
 import { Alert, Button, Checkbox, Modal } from 'antd'
-import { powerLabel } from '../utils/powerAction'
-import type { PowerAction, WindowCloseAction } from '../../../shared/contracts'
-
-type AppDialogsProps = {
-  warningOpen: boolean
-  skipWhenBusy: boolean
-  action?: PowerAction
-  activeAction: string
-  force: boolean
-  recoverySummary: string
-  skip: boolean
-  exit: boolean
-  closePrompt: 'ask' | 'confirmExit' | null
-  rememberClose: boolean
-  busy: boolean
-  closing: boolean
-  executing: boolean
-  error: string | null
-  onSkipChange: (value: boolean) => void
-  afterWarningClose: () => void
-  onWarningCancel: () => void
-  onOpenSleepRecoverySettings: () => void
-  onWarningConfirm: () => void
-  onExitCancel: () => void
-  onExitConfirm: () => void
-  onClosePromptCancel: () => void
-  onRememberCloseChange: (value: boolean) => void
-  onWindowClose: (action: WindowCloseAction, remember: boolean) => void
-}
+import { powerLabel } from '@/utils/powerAction'
+import type { AppDialogsProps } from '@/types/common'
 
 export default function AppDialogs({
-  warningOpen, skipWhenBusy, force, action, activeAction, recoverySummary, skip, exit, closePrompt, rememberClose, busy, closing, executing, error,
-  onSkipChange, afterWarningClose, onWarningCancel, onOpenSleepRecoverySettings, onWarningConfirm, onExitCancel, onExitConfirm,
-  onClosePromptCancel, onRememberCloseChange, onWindowClose
+  warningOpen,
+  skipWhenBusy,
+  force,
+  action,
+  activeAction,
+  recoverySummary,
+  skip,
+  exit,
+  closePrompt,
+  rememberClose,
+  busy,
+  closing,
+  executing,
+  error,
+  onSkipChange,
+  afterWarningClose,
+  onWarningCancel,
+  onOpenSleepRecoverySettings,
+  onWarningConfirm,
+  onExitCancel,
+  onExitConfirm,
+  onClosePromptCancel,
+  onRememberCloseChange,
+  onWindowClose
 }: AppDialogsProps) {
   const label = powerLabel(action, force)
   const suspends = action === 'sleep' || action === 'hibernate'
@@ -85,7 +79,12 @@ export default function AppDialogs({
           </Button>
         </p>
         {skipWhenBusy && <p className="mb-3">全屏时跳过{label}。</p>}
-        {error && <Alert type="error" showIcon title={error} className="mb-3" />}
+        {error && <Alert
+          type="error"
+          showIcon
+          title={error}
+          className="mb-3"
+        />}
         {!force && (
           <Checkbox checked={skip} disabled={busy} onChange={event => onSkipChange(event.target.checked)}>
             不再提示

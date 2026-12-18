@@ -1,11 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { AppSnapshot } from '../../shared/contracts'
-import { remoteControlChannel, type RemoteControlAction, type RemoteControlMessage, type RemoteControlState } from './remote-control-channel'
-
-type Send = (message: Record<string, unknown>) => void
-type Identity = { deviceId: string; token: string }
+import type { AppSnapshot } from '../../../../shared/contracts'
+import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
+import type { RemoteControlAction, RemoteControlMessage, RemoteControlState, Send, Identity, RemoteCommandResult } from '@/types/remote-control'
 
 export default function RemoteControlService() {
   const [enabled, setEnabled] = useState(false)
@@ -15,7 +13,7 @@ export default function RemoteControlService() {
   const [controllers, setControllers] = useState<RemoteControlState['controllers']>([])
   const [error, setError] = useState('')
   const send = useRef<Send | null>(null)
-  const commands = useRef(new Map<string, Promise<{ ok: boolean; message?: string }>>())
+  const commands = useRef(new Map<string, Promise<RemoteCommandResult>>())
 
   useEffect(() => {
     if (!pin) return

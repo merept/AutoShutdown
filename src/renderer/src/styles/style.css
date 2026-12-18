@@ -1,12 +1,12 @@
 @layer theme, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
-@import './styles/theme.css';
-@import './styles/layout.css';
-@import './styles/sidebar.css';
-@import './styles/settings.css';
-@import './styles/title-bar.css';
-@import './styles/schedule.css';
+@import '@/styles/theme.css';
+@import '@/styles/layout.css';
+@import '@/styles/sidebar.css';
+@import '@/styles/settings.css';
+@import '@/styles/title-bar.css';
+@import '@/styles/schedule.css';
 
 body {
   user-select: none;

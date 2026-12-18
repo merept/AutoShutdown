@@ -1,20 +1,18 @@
 import { ClockCircleFilled, UserOutlined } from '@ant-design/icons'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import HoverPopover from './HoverPopover'
-import type { WindowState } from '../../../shared/contracts'
+import HoverPopover from '@/components/common/HoverPopover'
+import type { TitleBarProps } from '@/types/layout'
 
-type TitleBarProps = {
-  state?: WindowState
-  onError?: (message: string) => void
-  title?: string
-  brandIcon?: ReactNode
-  onRemoteControl?: () => void
-  onClose: () => void
-}
-
-export default function TitleBar({ state, onError, onClose, title = '自动关机', brandIcon, onRemoteControl }: TitleBarProps) {
+export default function TitleBar({
+  state,
+  onError,
+  onClose,
+  title = '自动关机',
+  brandIcon,
+  onRemoteControl
+}: TitleBarProps) {
   const [snapHovered, setSnapHovered] = useState(false)
   const maximizeLabel = state?.maximized ? '还原' : '最大化'
   const hasWindowControls = Boolean(state)
@@ -47,14 +45,24 @@ export default function TitleBar({ state, onError, onClose, title = '自动关�
       <div className="flex h-full items-center">
         {onRemoteControl && (
           <HoverPopover content="远程控制" placement="bottom">
-            <button type="button" className="window-button" aria-label="远程控制" onClick={onRemoteControl}>
+            <button
+              type="button"
+              className="window-button"
+              aria-label="远程控制"
+              onClick={onRemoteControl}
+            >
               <UserOutlined />
             </button>
           </HoverPopover>
         )}
         {state && (
           <>
-            <button type="button" className="window-button" aria-label="最小化" onClick={() => void action('minimize')}>
+            <button
+              type="button"
+              className="window-button"
+              aria-label="最小化"
+              onClick={() => void action('minimize')}
+            >
               <span className="window-caption-icon" data-caption-glyph={'\uE921'} aria-hidden="true" />
             </button>
             <button
@@ -68,7 +76,12 @@ export default function TitleBar({ state, onError, onClose, title = '自动关�
             </button>
           </>
         )}
-        <button type="button" className="window-button window-close" aria-label="关闭窗口" onClick={onClose}>
+        <button
+          type="button"
+          className="window-button window-close"
+          aria-label="关闭窗口"
+          onClick={onClose}
+        >
           <span className="window-caption-icon" data-caption-glyph={'\uE8BB'} aria-hidden="true" />
         </button>
       </div>

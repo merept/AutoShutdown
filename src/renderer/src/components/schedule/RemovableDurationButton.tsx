@@ -1,19 +1,15 @@
-import type { ReactNode } from 'react'
 import { CloseOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
-import HoverPopover from './HoverPopover'
-
-type RemovableDurationButtonProps = {
-  children: ReactNode
-  details?: ReactNode
-  removeLabel: string
-  disabled: boolean
-  onSelect: () => void
-  onRemove: () => void
-}
+import HoverPopover from '@/components/common/HoverPopover'
+import type { RemovableDurationButtonProps } from '@/types/schedule'
 
 export default function RemovableDurationButton({
-  children, details, removeLabel, disabled, onSelect, onRemove
+  children,
+  details,
+  removeLabel,
+  disabled,
+  onSelect,
+  onRemove
 }: RemovableDurationButtonProps) {
   const button = <Button size="small" onClick={onSelect}>{children}</Button>
   return (

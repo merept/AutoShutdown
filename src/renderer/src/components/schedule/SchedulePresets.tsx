@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { CloseOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, Button, Checkbox, InputNumber, Popover, Select } from 'antd'
-import type { AppSnapshot, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
-import HoverPopover from './HoverPopover'
-import RemovableDurationButton from './RemovableDurationButton'
-import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
-import { durationInSeconds, formatRemainingTime, type Duration } from '../utils/scheduleTime'
+import type { CountdownEdit, SavedSchedule } from '../../../../shared/contracts'
+import HoverPopover from '@/components/common/HoverPopover'
+import RemovableDurationButton from '@/components/schedule/RemovableDurationButton'
+import { powerChoices, powerLabel, supportsPowerAction } from '@/utils/powerAction'
+import { durationInSeconds, formatRemainingTime } from '@/utils/scheduleTime'
+import type { Duration, SchedulePresetsProps } from '@/types/schedule'
+import type { PowerChoice } from '@/types/power-action'
 
 const emptyDuration: Duration = { hours: 0, minutes: 0, seconds: 0 }
 
@@ -23,18 +25,16 @@ function historyDurationLabel(seconds: number) {
     .filter(Boolean).join(' ')
 }
 
-type SchedulePresetsProps = {
-  mode: ScheduleRequest['mode']
-  presets?: SavedSchedule[]
-  history?: HistoryEntry[]
-  ready: boolean
-  onEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
-  onSelect: (seconds: number) => void
-  onScheduleOptionsSelect: (task: SavedSchedule) => boolean
-  capabilities: AppSnapshot['powerCapabilities']
-}
-
-export default function SchedulePresets({ mode, presets, history, ready, onEdit, onSelect, onScheduleOptionsSelect, capabilities }: SchedulePresetsProps) {
+export default function SchedulePresets({
+  mode,
+  presets,
+  history,
+  ready,
+  onEdit,
+  onSelect,
+  onScheduleOptionsSelect,
+  capabilities
+}: SchedulePresetsProps) {
   const [presetOpen, setPresetOpen] = useState(false)
   const [presetDraft, setPresetDraft] = useState(emptyDuration)
   const [powerChoice, setPowerChoice] = useState<PowerChoice>('shutdown')
@@ -201,11 +201,21 @@ export default function SchedulePresets({ mode, presets, history, ready, onEdit,
                     <Alert type="error" title={editError} />
                   </div>
                 )}
-                <Button size="small" type="primary" htmlType="submit" loading={editing}>保存预设</Button>
+                <Button
+                  size="small"
+                  type="primary"
+                  htmlType="submit"
+                  loading={editing}
+                >保存预设</Button>
               </form>
             )}
           >
-            <Button size="small" aria-label="添加预设" icon={<PlusOutlined />} disabled={!ready || editing} />
+            <Button
+              size="small"
+              aria-label="添加预设"
+              icon={<PlusOutlined />}
+              disabled={!ready || editing}
+            />
           </Popover>
         )}
       </div>

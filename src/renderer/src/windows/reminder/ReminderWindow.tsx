@@ -1,12 +1,12 @@
-import { powerLabel } from './utils/powerAction'
+import { powerLabel } from '@/utils/powerAction'
 import { useEffect, useState } from 'react'
 import { EllipsisOutlined } from '@ant-design/icons'
 import { Alert, Button, ConfigProvider, Dropdown, Space, theme } from 'antd'
 import { invoke } from '@tauri-apps/api/core'
-import type { AppSnapshot } from '../../shared/contracts'
-import TitleBar from './components/TitleBar'
-import TaskCountdownCard from './components/TaskCountdownCard'
-import { acrylicStyle } from './utils/acrylic'
+import type { AppSnapshot } from '../../../../shared/contracts'
+import TitleBar from '@/components/layout/TitleBar'
+import TaskCountdownCard from '@/components/schedule/TaskCountdownCard'
+import { acrylicStyle } from '@/utils/acrylic'
 
 export default function ReminderWindow() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null)
@@ -62,14 +62,24 @@ export default function ReminderWindow() {
   const disabled = !task || now >= task.targetAt || busy
   return (
     <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
-      <div className="app-shell reminder-shell flex flex-col" data-app-theme={dark ? 'dark' : 'light'}
-        data-window-material={material} data-popup-material={material} style={acrylicStyle(snapshot?.preferences.acrylicOpacity)}>
+      <div
+        className="app-shell reminder-shell flex flex-col"
+        data-app-theme={dark ? 'dark' : 'light'}
+        data-window-material={material}
+        data-popup-material={material}
+        style={acrylicStyle(snapshot?.preferences.acrylicOpacity)}
+      >
         <TitleBar title={`即将${shutdown}`} onClose={() => void invoke('dismiss_reminder').catch(() => {
           setError('无法关闭提醒窗口，请重试')
         })} />
         <main className="reminder-content">
           <div className="reminder-body">
-            <TaskCountdownCard actionLabel={shutdown} now={now} startedAt={task?.startedAt} targetAt={task?.targetAt}>
+            <TaskCountdownCard
+              actionLabel={shutdown}
+              now={now}
+              startedAt={task?.startedAt}
+              targetAt={task?.targetAt}
+            >
               <Alert
                 className="running-task-warning"
                 type="warning"
@@ -92,7 +102,12 @@ export default function ReminderWindow() {
                   onClick: ({ key }) => void act(Number(key))
                 }}
               >
-                <Button type="primary" disabled={disabled} aria-label="更多延后选项" icon={<EllipsisOutlined />} />
+                <Button
+                  type="primary"
+                  disabled={disabled}
+                  aria-label="更多延后选项"
+                  icon={<EllipsisOutlined />}
+                />
               </Dropdown>
             </Space.Compact>
           </Space>

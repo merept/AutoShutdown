@@ -7,6 +7,11 @@ const root = fileURLToPath(new URL('./src/renderer', import.meta.url))
 
 export default defineConfig(({ mode }) => ({
   root,
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src/renderer/src', import.meta.url))
+    }
+  },
   plugins: [react(), tailwindcss()],
   server: {
     host: '127.0.0.1',

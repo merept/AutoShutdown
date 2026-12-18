@@ -1,19 +1,16 @@
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import RemainingTime from './RemainingTime'
-import { formatShutdownTime } from '../utils/scheduleTime'
-
-type TaskCountdownCardProps = {
-  actionLabel: string
-  now: number
-  startedAt?: number
-  targetAt?: number
-  executing?: boolean
-  header?: ReactNode
-  children: ReactNode
-}
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import RemainingTime from '@/components/schedule/RemainingTime'
+import { formatShutdownTime } from '@/utils/scheduleTime'
+import type { TaskCountdownCardProps } from '@/types/schedule'
 
 export default function TaskCountdownCard({
-  actionLabel, now, startedAt, targetAt, executing, header, children
+  actionLabel,
+  now,
+  startedAt,
+  targetAt,
+  executing,
+  header,
+  children
 }: TaskCountdownCardProps) {
   const remaining = targetAt == null ? 0 : Math.max(0, targetAt - now)
   const duration = startedAt == null || targetAt == null ? 0 : targetAt - startedAt
@@ -62,8 +59,14 @@ export default function TaskCountdownCard({
         )}
       </div>
       {children}
-      <progress ref={progressBar} className="running-task-progress" data-near-deadline={nearDeadline}
-        max={100} value={progress} aria-label="任务剩余进度" />
+      <progress
+        ref={progressBar}
+        className="running-task-progress"
+        data-near-deadline={nearDeadline}
+        max={100}
+        value={progress}
+        aria-label="任务剩余进度"
+      />
     </div>
   )
 }

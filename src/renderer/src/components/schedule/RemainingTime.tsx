@@ -1,6 +1,7 @@
-import { remainingTimeParts } from '../utils/scheduleTime'
+import { remainingTimeParts } from '@/utils/scheduleTime'
+import type { RemainingTimeProps } from '@/types/schedule'
 
-export default function RemainingTime({ targetAt, now }: { targetAt: number; now: number }) {
+export default function RemainingTime({ targetAt, now }: RemainingTimeProps) {
   const { years, days, clock } = remainingTimeParts(targetAt, now)
 
   return (

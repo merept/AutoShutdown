@@ -3,8 +3,8 @@ import './setup'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import RemoteControlService from '../src/renderer/src/RemoteControlService'
-import RemoteControlPanel from '../src/renderer/src/components/RemoteControlPanel'
+import RemoteControlService from '../src/renderer/src/windows/remote-control/RemoteControlService'
+import RemoteControlPanel from '../src/renderer/src/windows/remote-control/RemoteControlPanel'
 
 vi.mock('@tauri-apps/api/core', async importOriginal => ({
   ...await importOriginal<typeof import('@tauri-apps/api/core')>(),

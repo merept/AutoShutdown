@@ -3,14 +3,15 @@ import {
   MoonOutlined, PoweroffOutlined, RedoOutlined, ReloadOutlined, SafetyOutlined, ThunderboltOutlined
 } from '@ant-design/icons'
 import { Alert, Button, Checkbox, DatePicker, Dropdown, InputNumber, Tag } from 'antd'
-import dayjs, { type Dayjs } from 'dayjs'
+import dayjs from 'dayjs'
 import { useState } from 'react'
-import HoverPopover from './HoverPopover'
-import TaskCountdownCard from './TaskCountdownCard'
-import SchedulePresets, { durationFields } from './SchedulePresets'
-import { powerChoices, powerLabel, supportsPowerAction, type PowerChoice } from '../utils/powerAction'
-import type { AppSnapshot, PowerAction, CountdownEdit, HistoryEntry, SavedSchedule, Result, ScheduleRequest } from '../../../shared/contracts'
-import { durationInSeconds, formatShutdownTime, type Duration } from '../utils/scheduleTime'
+import HoverPopover from '@/components/common/HoverPopover'
+import TaskCountdownCard from '@/components/schedule/TaskCountdownCard'
+import SchedulePresets, { durationFields } from '@/components/schedule/SchedulePresets'
+import { powerChoices, powerLabel, supportsPowerAction } from '@/utils/powerAction'
+import { durationInSeconds, formatShutdownTime } from '@/utils/scheduleTime'
+import type { SchedulePanelProps } from '@/types/schedule'
+import type { PowerChoice } from '@/types/power-action'
 
 const powerIcons = {
   shutdown: PoweroffOutlined,
@@ -21,39 +22,34 @@ const powerIcons = {
   forceRestart: RedoOutlined
 } satisfies Record<PowerChoice, typeof PoweroffOutlined>
 
-type SchedulePanelProps = {
-  mode: ScheduleRequest['mode']
-  duration: Duration
-  history?: HistoryEntry[]
-  presets?: SavedSchedule[]
-  onCountdownEdit: (edit: CountdownEdit) => Promise<Result<unknown>>
-  onDurationSelect: (value: Duration) => void
-  onScheduleOptionsSelect: (task: SavedSchedule) => boolean
-  date: Dayjs | null
-  now: number
-  taskActive: boolean
-  executing: boolean
-  startedAt?: number
-  targetAt?: number
-  busy: boolean
-  ready: boolean
-  onDurationChange: (key: keyof Duration, value: number) => void
-  onDateChange: (value: Dayjs | null) => void
-  choice: PowerChoice
-  onChoiceChange: (choice: PowerChoice) => void
-  capabilities: AppSnapshot['powerCapabilities']
-  taskAction?: PowerAction
-  force: boolean
-  recoverySummary: string
-  skipWhenBusy: boolean
-  onSkipWhenBusyChange: (enabled: boolean) => void
-  onStart: () => void
-  onCancel: () => void
-}
-
 export default function SchedulePanel({
-  mode, duration, date, now, taskActive, executing, startedAt, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
-  skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect, onScheduleOptionsSelect
+  mode,
+  duration,
+  date,
+  now,
+  taskActive,
+  executing,
+  startedAt,
+  targetAt,
+  busy,
+  ready,
+  force,
+  recoverySummary,
+  choice,
+  onChoiceChange,
+  capabilities,
+  taskAction,
+  skipWhenBusy,
+  onSkipWhenBusyChange,
+  onDurationChange,
+  onDateChange,
+  onStart,
+  onCancel,
+  history,
+  presets,
+  onCountdownEdit,
+  onDurationSelect,
+  onScheduleOptionsSelect
 }: SchedulePanelProps) {
   const [optionsOpen, setOptionsOpen] = useState(false)
   const selected = powerChoices[choice]
@@ -104,7 +100,12 @@ export default function SchedulePanel({
               </div>
             }
           >
-            <Alert className="running-task-warning" type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
+            <Alert
+              className="running-task-warning"
+              type="warning"
+              showIcon
+              title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`}
+            />
           </TaskCountdownCard>
           <Button
             className="running-task-cancel"

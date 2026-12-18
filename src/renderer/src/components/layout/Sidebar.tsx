@@ -1,24 +1,22 @@
 import { CalendarOutlined, ClockCircleOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined } from '@ant-design/icons'
-import type { ScheduleRequest } from '../../../shared/contracts'
-import HoverPopover from './HoverPopover'
+import HoverPopover from '@/components/common/HoverPopover'
+import type { SidebarProps } from '@/types/layout'
 
 const scheduleModes = [
   { value: 'countdown', label: '倒计时关机', Icon: ClockCircleOutlined },
   { value: 'datetime', label: '定时关机', Icon: CalendarOutlined }
 ] as const
 
-type SidebarProps = {
-  collapsed: boolean
-  mode: ScheduleRequest['mode']
-  settings: boolean
-  busy: boolean
-  taskActive: boolean
-  onToggle: () => void
-  onModeChange: (mode: ScheduleRequest['mode']) => void
-  onSettings: () => void
-}
-
-export default function Sidebar({ collapsed, mode, settings, busy, taskActive, onToggle, onModeChange, onSettings }: SidebarProps) {
+export default function Sidebar({
+  collapsed,
+  mode,
+  settings,
+  busy,
+  taskActive,
+  onToggle,
+  onModeChange,
+  onSettings
+}: SidebarProps) {
   const toggleLabel = collapsed ? '展开侧栏' : '折叠侧栏'
 
   return (
@@ -39,7 +37,12 @@ export default function Sidebar({ collapsed, mode, settings, busy, taskActive, o
         </HoverPopover>
         <nav className="schedule-menu" aria-label="关机模式">
           {scheduleModes.map(({ value, label, Icon }) => (
-            <HoverPopover key={value} content={collapsed ? label : null} placement="right" trigger={['hover', 'focus']}>
+            <HoverPopover
+              key={value}
+              content={collapsed ? label : null}
+              placement="right"
+              trigger={['hover', 'focus']}
+            >
               <button
                 type="button"
                 className="schedule-menu-item"
@@ -56,7 +59,12 @@ export default function Sidebar({ collapsed, mode, settings, busy, taskActive, o
       </div>
       <footer className="sidebar-footer">
         <HoverPopover content={collapsed ? '设置' : null} placement="right" trigger={['hover', 'focus']}>
-          <button type="button" className="schedule-menu-item" aria-pressed={settings} onClick={onSettings}>
+          <button
+            type="button"
+            className="schedule-menu-item"
+            aria-pressed={settings}
+            onClick={onSettings}
+          >
             <SettingOutlined aria-hidden="true" />
             <span className="schedule-menu-label">设置</span>
           </button>

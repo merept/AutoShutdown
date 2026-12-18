@@ -11,8 +11,6 @@ export const powerChoices = {
   forceRestart: { action: 'restart', force: true }
 } as const
 
-export type PowerChoice = keyof typeof powerChoices
-
 export function powerLabel(action: PowerAction = 'shutdown', force = false) {
   return (force ? '强制' : '') + powerLabels[action]
 }

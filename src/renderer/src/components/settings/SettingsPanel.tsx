@@ -1,45 +1,22 @@
 import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select, Slider } from 'antd'
-import { useState, type Ref } from 'react'
-import type { AppTheme, CloseBehavior, Preferences, SleepRecovery, UpdateProgress, WindowMaterial } from '../../../shared/contracts'
-import { author, version } from '../../../../package.json'
-import releaseNotes from '../../../../RELEASE.md?raw'
-import ReleaseNotes from './ReleaseNotes'
+import { useState } from 'react'
+import type { AppTheme, CloseBehavior, WindowMaterial } from '../../../../shared/contracts'
+import { author, version } from '../../../../../package.json'
+import releaseNotes from '../../../../../RELEASE.md?raw'
+import ReleaseNotes from '@/components/settings/ReleaseNotes'
+import type { SettingsPanelProps, RecoveryMinutesProps, SettingsOption } from '@/types/settings'
 
-const themeOptions: { label: string; value: AppTheme }[] = [
+const themeOptions: SettingsOption<AppTheme>[] = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' }
 ]
 
-const closeOptions: { label: string; value: CloseBehavior }[] = [
+const closeOptions: SettingsOption<CloseBehavior>[] = [
   { label: '每次都询问', value: 'ask' },
   { label: '最小化到托盘', value: 'tray' },
   { label: '退出“自动关机”', value: 'exit' }
 ]
-
-type SettingsPanelProps = {
-  preferences?: Preferences
-  busy: boolean
-  closeBehaviorDraft: CloseBehavior | null
-  sleepRecoveryHeadingRef: Ref<HTMLHeadingElement>
-  onOpenLogs?: () => void
-  onRestoreWarning: () => void
-  onCloseBehaviorChange: (value: CloseBehavior) => void
-  acrylicOpacity: number
-  onOpacityPreview: (value: number | null) => void
-  onOpacitySave: (value: number) => void
-  onWindowMaterialChange: (value: WindowMaterial) => void
-  onThemeChange: (value: AppTheme) => void
-  onSleepRecoveryChange: (value: SleepRecovery) => void
-  updateControls?: {
-    checking: boolean
-    status: string | null
-    progress: UpdateProgress | null
-    installError: string | null
-    onCheck: () => void
-    onStartupChange: (enabled: boolean) => void
-  }
-}
 
 export default function SettingsPanel({
   preferences,
@@ -54,7 +31,8 @@ export default function SettingsPanel({
   onWindowMaterialChange,
   onThemeChange,
   onSleepRecoveryChange,
-  updateControls, onOpenLogs
+  updateControls,
+  onOpenLogs
 }: SettingsPanelProps) {
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const progress = updateControls?.progress
@@ -169,7 +147,12 @@ export default function SettingsPanel({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="settings-version">版本 {(import.meta.env.DEV && import.meta.env.VITE_MOCK_UPDATE_VERSION) || version}</span>
           {updateControls && (
-            <Button size="small" loading={updateControls.checking} disabled={!!progress} onClick={updateControls.onCheck}>
+            <Button
+              size="small"
+              loading={updateControls.checking}
+              disabled={!!progress}
+              onClick={updateControls.onCheck}
+            >
               检查更新
             </Button>
           )}
@@ -197,7 +180,12 @@ export default function SettingsPanel({
             />
           </div>
         )}
-        {updateControls?.installError && <Alert className="mt-2" type="error" showIcon title={updateControls.installError} />}
+        {updateControls?.installError && <Alert
+          className="mt-2"
+          type="error"
+          showIcon
+          title={updateControls.installError}
+        />}
         {updateControls?.status && <p role="status">{updateControls.status}</p>}
         <p>© {new Date().getFullYear()} {author}</p>
       </div>
@@ -216,12 +204,12 @@ export default function SettingsPanel({
   )
 }
 
-function RecoveryMinutes({ minutes, busy, active, onSave }: {
-  minutes: number
-  busy: boolean
-  active: boolean
-  onSave: (value: number) => void
-}) {
+function RecoveryMinutes({
+  minutes,
+  busy,
+  active,
+  onSave
+}: RecoveryMinutesProps) {
   const [draft, setDraft] = useState(String(minutes))
 
   function save() {

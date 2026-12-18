@@ -1,6 +1,7 @@
 import Markdown from 'react-markdown'
+import type { ReleaseNotesProps } from '@/types/settings'
 
-export default function ReleaseNotes({ notes }: { notes: string }) {
+export default function ReleaseNotes({ notes }: ReleaseNotesProps) {
   const lines = notes.split(/\r?\n/).filter(line => line.trim())
   const markdown = lines.every(line => /^\s*•\s+/.test(line))
     ? lines.map(line => line.replace(/^\s*•\s+/, '- ')).join('\n')

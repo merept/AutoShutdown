@@ -1,11 +1,6 @@
 import { Alert, theme, type AlertRef } from 'antd'
 import { useLayoutEffect, useRef } from 'react'
-
-type PageAlertProps = {
-  type: 'error' | 'warning'
-  title: string
-  afterClose?: () => void
-}
+import type { PageAlertProps } from '@/types/common'
 
 export default function PageAlert({ type, title, afterClose }: PageAlertProps) {
   const alert = useRef<AlertRef>(null)

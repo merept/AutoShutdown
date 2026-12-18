@@ -1,5 +1,3 @@
-export const remoteControlChannel = 'autoshutdown:remote-control'
-
 export type RemoteControlState = {
   enabled: boolean
   online: boolean
@@ -17,3 +15,15 @@ export type RemoteControlAction =
   | { type: 'pair.revoke'; browser: string }
 
 export type RemoteControlMessage = RemoteControlAction | { type: 'state'; state: RemoteControlState }
+
+export type Send = (message: Record<string, unknown>) => void
+
+export type Identity = {
+  deviceId: string
+  token: string
+}
+
+export type RemoteCommandResult = {
+  ok: boolean
+  message?: string
+}
