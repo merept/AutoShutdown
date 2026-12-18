@@ -33,6 +33,7 @@ type SchedulePanelProps = {
   now: number
   taskActive: boolean
   executing: boolean
+  startedAt?: number
   targetAt?: number
   busy: boolean
   ready: boolean
@@ -51,7 +52,7 @@ type SchedulePanelProps = {
 }
 
 export default function SchedulePanel({
-  mode, duration, date, now, taskActive, executing, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
+  mode, duration, date, now, taskActive, executing, startedAt, targetAt, busy, ready, force, recoverySummary, choice, onChoiceChange, capabilities, taskAction,
   skipWhenBusy, onSkipWhenBusyChange, onDurationChange, onDateChange, onStart, onCancel, history, presets, onCountdownEdit, onDurationSelect, onScheduleOptionsSelect
 }: SchedulePanelProps) {
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -70,6 +71,9 @@ export default function SchedulePanel({
   const preview = mode === 'countdown'
     ? now + durationInSeconds(duration) * 1000
     : date?.valueOf()
+  const remainingPercent = !executing && startedAt != null && targetAt != null && targetAt > startedAt
+    ? Math.min(100, Math.max(0, (targetAt - now) / (targetAt - startedAt) * 100))
+    : 0
 
   function selectPreset(seconds: number) {
     if (mode === 'datetime') {
@@ -104,19 +108,19 @@ export default function SchedulePanel({
                 <div className="text-sm text-(--secondary-text)">预计执行 <span className="ml-1">{formatShutdownTime(targetAt)}</span></div>
               )}
             </div>
-            <div className="running-task-footer">
-              <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
-              <Button
-                block
-                size="large"
-                disabled={executing || busy}
-                loading={busy}
-                onClick={onCancel}
-              >
-                取消{shutdown}任务
-              </Button>
-            </div>
+            <Alert type="warning" showIcon title={suspends ? `到时电脑将进入${shutdown}状态` : `到时将${shutdown}，请保存工作`} />
+            <progress className="running-task-progress" max={100} value={remainingPercent} aria-label="任务剩余进度" />
           </div>
+          <Button
+            className="running-task-cancel"
+            block
+            size="large"
+            disabled={executing || busy}
+            loading={busy}
+            onClick={onCancel}
+          >
+            取消{shutdown}任务
+          </Button>
         </section>
       ) : (
         <section key={mode} className="mode-panel schedule-panel">

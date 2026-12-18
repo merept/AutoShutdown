@@ -11,7 +11,7 @@ export type SleepRecovery = {
 }
 export type TaskSnapshot = {
   status: 'idle' | 'running' | 'executing' | 'error' | 'missed' | 'skipped'
-  task: null | { id: string; mode: ScheduleRequest['mode']; targetAt: number; action?: PowerAction; force: boolean; sleepRecovery: SleepRecovery; skipWhenBusy: boolean }
+  task: null | { id: string; mode: ScheduleRequest['mode']; startedAt: number; targetAt: number; action?: PowerAction; force: boolean; sleepRecovery: SleepRecovery; skipWhenBusy: boolean }
   message: string | null
 }
 export type CloseBehavior = 'ask' | 'tray' | 'exit'

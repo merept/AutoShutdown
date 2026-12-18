@@ -528,6 +528,7 @@ export default function App() {
                   now={now}
                   taskActive={taskActive}
                   executing={executing}
+                  startedAt={activeTask?.task?.startedAt}
                   targetAt={targetAt}
                   choice={powerChoice}
                   onChoiceChange={selectPowerChoice}

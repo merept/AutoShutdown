@@ -341,6 +341,17 @@ try {
   assert.equal((await snapshot()).value.task.task.skipWhenBusy, true)
   await expect(button('取消关机任务')).toBeEnabled()
   await expect(page.getByRole('dialog')).toBeHidden()
+  const progress = page.getByRole('progressbar', { name: '任务剩余进度' })
+  const initialProgress = await progress.evaluate(element => element.value)
+  assert.ok(initialProgress > 90 && initialProgress <= 100)
+  const progressFitsCard = await progress.evaluate(element => {
+    const bar = element.getBoundingClientRect()
+    const card = element.closest('.running-task').getBoundingClientRect()
+    return Math.abs(card.width - bar.width) <= 2 && Math.abs(card.bottom - bar.bottom) <= 1
+  })
+  assert.ok(progressFitsCard, '进度条应贴合卡片底边并铺满宽度')
+  await expect.poll(() => progress.evaluate(element => element.value)).toBeLessThan(initialProgress)
+  await expect(page.locator('.running-task').getByRole('button', { name: '取消关机任务' })).toHaveCount(0)
   await checkNarrowSchedule(async () => {
     const task = page.getByRole('region', { name: '关机任务已启动' })
     await expect(task.getByText('预计执行', { exact: false })).toBeVisible()

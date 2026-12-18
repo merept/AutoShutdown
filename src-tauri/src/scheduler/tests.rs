@@ -45,7 +45,9 @@ fn validates_dates_and_countdowns() {
             false,
         )
         .unwrap();
-    assert_eq!(scheduler.snapshot().task.unwrap().target_at, 3_662_000);
+    let task = scheduler.snapshot().task.unwrap();
+    assert_eq!(task.started_at, 1000);
+    assert_eq!(task.target_at, 3_662_000);
 }
 
 #[test]
@@ -94,6 +96,7 @@ fn recovery_reuses_task_and_counts_delay_from_latest_resume() {
     let delayed = scheduler.snapshot().task.unwrap();
     assert_eq!(delayed.id, original.id);
     assert!(delayed.force);
+    assert_eq!(delayed.started_at, 2000);
     assert_eq!(delayed.target_at, 302_000);
     assert_eq!(scheduler.reminder(2000), Some(Reminder::FiveMinutes));
     assert!(!scheduler.tick(301_999));
@@ -130,7 +133,9 @@ fn reminders_follow_current_band_and_reset_after_delay() {
     scheduler.delay(&id, 5, 580_000).unwrap();
     assert!(!scheduler.tick(600_000));
     assert_eq!(scheduler.reminder(600_000), Some(Reminder::FiveMinutes));
-    assert_eq!(scheduler.snapshot().task.unwrap().target_at, 900_000);
+    let delayed = scheduler.snapshot().task.unwrap();
+    assert_eq!(delayed.started_at, 580_000);
+    assert_eq!(delayed.target_at, 900_000);
     assert_eq!(scheduler.power_action(), (PowerAction::Shutdown, true));
 
     let mut short = Scheduler::default();

@@ -271,7 +271,7 @@ it.each([null, ' \n '])('启动检查兼容无有效更新说明的清单（%j�
 
 it('启动检查发现新版本时显示说明，并在有关机任务时禁用安装', async () => {
   value.preferences.checkForUpdatesOnStartup = true
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, startedAt: Date.now(), targetAt: Date.now() + 60000 }, message: null }
   vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes: '- **优化**更新检查' } })
   render(<App />)
   const prompt = within(await screen.findByRole('dialog', { name: '发现新版本 1.0.0' }))
@@ -307,7 +307,7 @@ it('侧栏切换关机模式并保留倒计时输入', async () => {
 })
 
 it('关闭询问中的直接关闭可触发二次确认并改选托盘', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, startedAt: Date.now(), targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(screen.getByRole('button', { name: '关闭窗口' }))
@@ -435,7 +435,7 @@ it('切换页面关闭顶部任务警告，下一次任务警告仍会显示', a
 })
 
 it('运行中可以取消，窗口按钮通过有限接口调用', async () => {
-  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, targetAt: Date.now() + 60000 }, message: null }
+  value.task = { status: 'running', task: { id: 'a', mode: 'countdown', force: false, sleepRecovery: defaultRecovery, skipWhenBusy: false, startedAt: Date.now(), targetAt: Date.now() + 60000 }, message: null }
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: '取消关机任务' }))

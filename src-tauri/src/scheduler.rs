@@ -98,6 +98,7 @@ pub enum ResumeOutcome {
 pub struct Task {
     pub id: String,
     mode: &'static str,
+    pub started_at: i64,
     pub target_at: i64,
     pub action: PowerAction,
     pub force: bool,
@@ -162,6 +163,7 @@ impl Scheduler {
                     ScheduleRequest::Countdown { .. } => "countdown",
                     ScheduleRequest::Datetime { .. } => "datetime",
                 },
+                started_at: now,
                 target_at,
                 action,
                 force,
@@ -207,6 +209,7 @@ impl Scheduler {
         let task = self.pending_task(id, now)?;
         let target_at = task.target_at + minutes * 60_000;
         task.target_at = ScheduleRequest::Datetime { target_at }.target(now)?;
+        task.started_at = now;
         self.last_reminder = None;
         Ok(())
     }
@@ -259,6 +262,7 @@ impl Scheduler {
             }
             SleepRecoveryMode::Delay => {
                 task.target_at = now + task.sleep_recovery.delay_minutes * 60_000;
+                task.started_at = now;
                 self.last_reminder = None;
                 ResumeOutcome::Delayed
             }
