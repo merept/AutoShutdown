@@ -96,6 +96,8 @@ struct Preferences {
     sidebar_mode: SidebarMode,
     sleep_recovery: SleepRecovery,
     check_for_updates_on_startup: bool,
+    auto_start: bool,
+    auto_start_silent: bool,
     countdown_history: [HistoryEntry; 5],
     datetime_history: [HistoryEntry; 5],
     countdown_draft: [i64; 3],
@@ -143,6 +145,8 @@ impl Default for Preferences {
             sidebar_mode: SidebarMode::default(),
             sleep_recovery: SleepRecovery::default(),
             check_for_updates_on_startup: false,
+            auto_start: false,
+            auto_start_silent: false,
             countdown_history: [HistoryEntry::Time(0); 5],
             datetime_history: [HistoryEntry::Time(-1); 5],
             countdown_draft: [0, 30, 0],
@@ -176,6 +180,8 @@ impl Preferences {
                 .filter(|recovery| recovery.is_valid())
                 .unwrap_or_default(),
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
+            auto_start: value["autoStart"].as_bool() == Some(true),
+            auto_start_silent: value["autoStartSilent"].as_bool() == Some(true),
             countdown_history: serde_json::from_value(value["countdownHistory"].clone())
                 .unwrap_or([HistoryEntry::Time(0); 5]),
             datetime_history: serde_json::from_value(value["datetimeHistory"].clone())
@@ -934,6 +940,67 @@ fn set_check_for_updates_on_startup(app: AppHandle, enabled: bool) -> Result<Pre
     Ok(preferences)
 }
 
+fn apply_auto_start(enabled: bool, silent: bool) -> Result<(), String> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    let run_key = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            KEY_SET_VALUE,
+        )
+        .map_err(|error| format!("无法访问开机启动项：{error}"))?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|error| format!("无法定位程序路径：{error}"))?;
+        let mut command = exe.to_string_lossy().to_string();
+        if silent {
+            command.push_str(" --tray");
+        }
+        run_key.set_value("AutoShutdown", &command)
+            .map_err(|error| format!("无法设置开机启动：{error}"))
+    } else {
+        match run_key.delete_value("AutoShutdown") {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("无法移除开机启动项：{error}")),
+        }
+    }
+}
+
+#[tauri::command]
+fn set_auto_start(app: AppHandle, enabled: bool) -> Result<Preferences, String> {
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        apply_auto_start(enabled, state.preferences.auto_start_silent)?;
+        let preferences = Preferences {
+            auto_start: enabled,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
+}
+
+#[tauri::command]
+fn set_auto_start_silent(app: AppHandle, silent: bool) -> Result<Preferences, String> {
+    let desktop = app.state::<Desktop>();
+    {
+        let mut state = desktop.state.lock().unwrap();
+        if state.preferences.auto_start {
+            apply_auto_start(true, silent)?;
+        }
+        let preferences = Preferences {
+            auto_start_silent: silent,
+            ..state.preferences
+        };
+        preferences.save(&desktop.preferences_path)?;
+        state.preferences = preferences;
+    }
+    Ok(publish(&app).preferences)
+}
+
 fn hide_window(app: &AppHandle) -> Result<(), String> {
     if app.tray_by_id("main").is_none() {
         return Err("系统托盘不可用，窗口将保持打开。".into());
@@ -1235,6 +1302,8 @@ fn main() {
             set_acrylic_opacity,
             set_sleep_recovery,
             set_check_for_updates_on_startup,
+            set_auto_start,
+            set_auto_start_silent,
             updates::check_for_update,
             updates::install_update,
             window_action,

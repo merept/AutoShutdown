@@ -33,6 +33,8 @@ export default function SettingsPanel({
   onWindowMaterialChange,
   onThemeChange,
   onSleepRecoveryChange,
+  onAutoStartChange,
+  onAutoStartSilentChange,
   updateControls,
   onOpenLogs
 }: SettingsPanelProps) {
@@ -81,6 +83,32 @@ export default function SettingsPanel({
         {preferences?.sleepRecovery.mode === 'immediate' && (
           <p>系统恢复后即执行，锁屏期间也可能关机。</p>
         )}
+      </div>
+      <div className="settings-row">
+        <h2>开机自动运行</h2>
+        <div className="settings-options">
+          <Checkbox
+            checked={preferences?.autoStart ?? false}
+            disabled={!preferences || busy}
+            onChange={event => onAutoStartChange(event.target.checked)}
+          >
+            登录 Windows 后自动启动
+          </Checkbox>
+          {preferences?.autoStart && (
+            <>
+              <div className="auto-start-silent">
+                <Checkbox
+                  checked={preferences?.autoStartSilent ?? false}
+                  disabled={!preferences || busy}
+                  onChange={event => onAutoStartSilentChange(event.target.checked)}
+                >
+                  静默运行
+                </Checkbox>
+              </div>
+              <p>静默运行时启动不显示窗口，仅在后台运行远控与关机，点击任务栏图标后显示界面。</p>
+            </>
+          )}
+        </div>
       </div>
       <div className="settings-row">
         <h2 id="close-behavior-title">关闭窗口时</h2>

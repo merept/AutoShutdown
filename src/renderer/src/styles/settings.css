@@ -44,6 +44,10 @@
 .settings-options {
   margin-top: 12px;
 }
+.auto-start-silent {
+  margin-top: 5px;
+  margin-left: 24px;
+}
 .remote-settings-guide {
   color: var(--accent-text);
   text-decoration: underline;

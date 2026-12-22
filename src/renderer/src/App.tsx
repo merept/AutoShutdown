@@ -97,7 +97,8 @@ export default function App() {
   const preferenceWrite = useRef(Promise.resolve())
   const preferenceRevision = useRef({
     sleepRecovery: 0, checkForUpdatesOnStartup: 0, sidebarMode: 0,
-    appTheme: 0, windowMaterial: 0, acrylicOpacity: 0
+    appTheme: 0, windowMaterial: 0, acrylicOpacity: 0,
+    autoStart: 0, autoStartSilent: 0
   })
   const [opacityPreview, setOpacityPreview] = useState<number | null>(null)
   const [closing, setClosing] = useState(false)
@@ -490,7 +491,9 @@ export default function App() {
                     appTheme: selectedTheme,
                     windowMaterial: preferenceDraft.windowMaterial ?? snapshot.preferences.windowMaterial,
                     sleepRecovery: preferenceDraft.sleepRecovery ?? snapshot.preferences.sleepRecovery,
-                    checkForUpdatesOnStartup: preferenceDraft.checkForUpdatesOnStartup ?? snapshot.preferences.checkForUpdatesOnStartup
+                    checkForUpdatesOnStartup: preferenceDraft.checkForUpdatesOnStartup ?? snapshot.preferences.checkForUpdatesOnStartup,
+                    autoStart: preferenceDraft.autoStart ?? snapshot.preferences.autoStart,
+                    autoStartSilent: preferenceDraft.autoStartSilent ?? snapshot.preferences.autoStartSilent
                   } : undefined}
                   busy={busy}
                   closeBehaviorDraft={closeBehaviorDraft}
@@ -509,6 +512,8 @@ export default function App() {
                   onWindowMaterialChange={value => saveStablePreference('windowMaterial', value, () => window.shutdownApp.setWindowMaterial(value))}
                   onThemeChange={value => saveStablePreference('appTheme', value, () => window.shutdownApp.setAppTheme(value))}
                   onSleepRecoveryChange={recovery => saveStablePreference('sleepRecovery', recovery, () => window.shutdownApp.setSleepRecovery(recovery))}
+                  onAutoStartChange={enabled => saveStablePreference('autoStart', enabled, () => window.shutdownApp.setAutoStart(enabled))}
+                  onAutoStartSilentChange={silent => saveStablePreference('autoStartSilent', silent, () => window.shutdownApp.setAutoStartSilent(silent))}
                   updateControls={updates && {
                     checking: checkingUpdate,
                     status: updateStatus,

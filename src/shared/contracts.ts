@@ -30,6 +30,8 @@ export type Preferences = {
   sidebarMode?: SidebarMode
   sleepRecovery: SleepRecovery
   checkForUpdatesOnStartup: boolean
+  autoStart: boolean
+  autoStartSilent: boolean
   countdownHistory?: HistoryEntry[]
   datetimeHistory?: HistoryEntry[]
   countdownDraft?: [number, number, number]
@@ -62,6 +64,8 @@ export interface ShutdownAppAPI {
   setWindowMaterial(material: WindowMaterial): Promise<Result<Preferences>>
   setAppTheme(theme: AppTheme): Promise<Result<Preferences>>
   setSleepRecovery(recovery: SleepRecovery): Promise<Result<Preferences>>
+  setAutoStart(enabled: boolean): Promise<Result<Preferences>>
+  setAutoStartSilent(silent: boolean): Promise<Result<Preferences>>
   windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<WindowState>>
   closeWindow(action: WindowCloseAction): Promise<Result<WindowCloseResult>>
   confirmExit(): Promise<Result<null>>

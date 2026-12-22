@@ -24,6 +24,8 @@ export type SettingsPanelProps = {
   onWindowMaterialChange: (value: WindowMaterial) => void
   onThemeChange: (value: AppTheme) => void
   onSleepRecoveryChange: (value: SleepRecovery) => void
+  onAutoStartChange: (enabled: boolean) => void
+  onAutoStartSilentChange: (silent: boolean) => void
   updateControls?: {
     checking: boolean
     status: string | null

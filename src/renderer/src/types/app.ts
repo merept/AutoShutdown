@@ -6,4 +6,4 @@ export type PendingSchedule = {
   skipWhenBusy: boolean
 }
 
-export type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup' | 'sidebarMode' | 'appTheme' | 'windowMaterial' | 'acrylicOpacity'
+export type StablePreference = 'sleepRecovery' | 'checkForUpdatesOnStartup' | 'sidebarMode' | 'appTheme' | 'windowMaterial' | 'acrylicOpacity' | 'autoStart' | 'autoStartSilent'

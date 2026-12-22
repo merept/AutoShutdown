@@ -15,7 +15,7 @@ const defaultRecovery = { mode: 'cancel', delayMinutes: 5 } as const
 
 beforeEach(() => {
   localStorage.clear()
-  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', sleepRecovery: defaultRecovery, checkForUpdatesOnStartup: false }, window: { maximized: false } }
+  value = { task: { status: 'idle', task: null, message: null }, preferences: { skipWarning: false, trayHintSeen: false, closeBehavior: 'ask', appTheme: 'system', sleepRecovery: defaultRecovery, checkForUpdatesOnStartup: false, autoStart: false, autoStartSilent: false }, window: { maximized: false } }
 
   api = {
     updates: {
@@ -33,6 +33,8 @@ beforeEach(() => {
     setWindowMaterial: vi.fn(async windowMaterial => ({ ok: true as const, value: { ...value.preferences, windowMaterial } })),
     setAppTheme: vi.fn(async theme => ({ ok: true as const, value: { ...value.preferences, appTheme: theme } })),
     setSleepRecovery: vi.fn(async sleepRecovery => ({ ok: true as const, value: { ...value.preferences, sleepRecovery } })),
+    setAutoStart: vi.fn(async autoStart => ({ ok: true as const, value: { ...value.preferences, autoStart } })),
+    setAutoStartSilent: vi.fn(async autoStartSilent => ({ ok: true as const, value: { ...value.preferences, autoStartSilent } })),
     windowAction: vi.fn(async () => ({ ok: true as const, value: { maximized: false } })),
     closeWindow: vi.fn<ShutdownAppAPI['closeWindow']>(async action => ({ ok: true, value: action === 'request' ? 'ask' : action === 'exit' ? 'confirmExit' : 'done' })),
     confirmExit: vi.fn(async () => ({ ok: true as const, value: null })),
@@ -195,6 +197,22 @@ it('在设置页提供三种睡眠恢复策略', async () => {
   expect(api.setSleepRecovery).toHaveBeenLastCalledWith({ mode: 'immediate', delayMinutes: 10 })
 })
 
+it('开机自启开启后显示静默运行勾选框', async () => {
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: '设置' }))
+  const autoStart = screen.getByRole('checkbox', { name: '登录 Windows 后自动启动' })
+  expect(autoStart).not.toBeChecked()
+  expect(screen.queryByRole('checkbox', { name: '静默运行' })).not.toBeInTheDocument()
+
+  await userEvent.click(autoStart)
+  expect(api.setAutoStart).toHaveBeenLastCalledWith(true)
+  const silent = screen.getByRole('checkbox', { name: '静默运行' })
+  expect(silent).not.toBeChecked()
+
+  await userEvent.click(silent)
+  expect(api.setAutoStartSilent).toHaveBeenLastCalledWith(true)
+})
+
 it('可离线查看当前版本的更新日志', async () => {
   vi.mocked(api.updates!.check).mockResolvedValue({ ok: false, error: 'offline' })
   const user = userEvent.setup()
@@ -202,7 +220,7 @@ it('可离线查看当前版本的更新日志', async () => {
   await user.click(await screen.findByRole('button', { name: '设置' }))
   await user.click(screen.getByRole('button', { name: '查看更新日志' }))
   const dialog = within(await screen.findByRole('dialog', { name: `版本 ${version} 更新日志` }))
-  expect(dialog.getByRole('list').closest('.release-notes-selectable')).not.toBeNull()
+  expect(dialog.getAllByRole('list')[0].closest('.release-notes-selectable')).not.toBeNull()
   const items = releaseNotes.match(/^- .+/gm) ?? []
   expect(dialog.getAllByRole('listitem')).toHaveLength(items.length)
   expect(api.updates!.check).not.toHaveBeenCalled()
