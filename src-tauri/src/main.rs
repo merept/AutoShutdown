@@ -1270,11 +1270,13 @@ fn main() {
 
             reminders::log(handle, &format!("app_started pid={}", std::process::id()));
             publish(handle);
-            if !silent || handle.tray_by_id("main").is_none() {
-                if silent {
-                    return Err("无法创建静默启动所需的系统托盘".into());
-                }
-                create_main_window(handle)?.show()?;
+            if silent && handle.tray_by_id("main").is_none() {
+                return Err("无法创建静默启动所需的系统托盘".into());
+            }
+            // 静默启动也创建主窗口（保持隐藏），让远控等后台服务随渲染进程挂载运行。
+            let window = create_main_window(handle)?;
+            if !silent {
+                window.show()?;
             }
             Ok(())
         })
