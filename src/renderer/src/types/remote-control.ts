@@ -1,8 +1,10 @@
 export type RemoteControlState = {
   enabled: boolean
+  savingToggle: boolean
+  configured: boolean
   online: boolean
   pin: string
-  requests: { id: string; accountLabel: string }[]
+  requests: { id: string; browser: string }[]
   controllers: { id: string; label: string }[]
   error: string
 }
@@ -10,9 +12,10 @@ export type RemoteControlState = {
 export type RemoteControlAction =
   | { type: 'get' }
   | { type: 'toggle'; enabled: boolean }
+  | { type: 'server.changed'; address: string }
   | { type: 'pair.open' }
   | { type: 'pair.decide'; id: string; accepted: boolean }
-  | { type: 'pair.revoke'; accountId: string }
+  | { type: 'pair.revoke'; browser: string }
 
 export type RemoteControlMessage = RemoteControlAction | { type: 'state'; state: RemoteControlState }
 

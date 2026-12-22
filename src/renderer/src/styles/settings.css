@@ -44,6 +44,29 @@
 .settings-options {
   margin-top: 12px;
 }
+.remote-settings-guide {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+.remote-settings-feedback {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 180ms ease, opacity 180ms ease;
+}
+.remote-settings-feedback[data-visible='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.remote-settings-feedback-content {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .remote-settings-feedback {
+    transition: none;
+  }
+}
 .appearance-options {
   display: grid;
   gap: 16px;

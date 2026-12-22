@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type { ScheduleRequest, WindowState } from '../../../shared/contracts'
 
 export type SidebarProps = {
@@ -16,7 +15,6 @@ export type TitleBarProps = {
   state?: WindowState
   onError?: (message: string) => void
   title?: string
-  brandIcon?: ReactNode
   onRemoteControl?: () => void
   onClose: () => void
 }

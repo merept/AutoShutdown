@@ -1,16 +1,16 @@
-import { ClockCircleFilled, LinkOutlined } from '@ant-design/icons'
+import { LinkOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import HoverPopover from '@/components/common/HoverPopover'
 import type { TitleBarProps } from '@/types/layout'
+import logo from '../../../../../resources/icon.png'
 
 export default function TitleBar({
   state,
   onError,
   onClose,
   title = '自动关机',
-  brandIcon,
   onRemoteControl
 }: TitleBarProps) {
   const [snapHovered, setSnapHovered] = useState(false)
@@ -39,7 +39,7 @@ export default function TitleBar({
   return (
     <header data-tauri-drag-region className="titlebar flex shrink-0 items-center justify-between">
       <div data-tauri-drag-region className="titlebar-brand flex items-center gap-2.5 pl-5">
-        {brandIcon ?? <ClockCircleFilled className="text-lg text-[#1677ff]" />}
+        <img className="size-6 shrink-0" src={logo} alt="" draggable={false} />
         <span className="text-sm font-semibold text-(--brand-text)">{title}</span>
       </div>
       <div className="flex h-full items-center">

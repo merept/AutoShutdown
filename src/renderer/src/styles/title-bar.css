@@ -1,6 +1,3 @@
-.titlebar .anticon-clock-circle {
-  color: var(--accent-text);
-}
 .titlebar {
   app-region: drag;
   height: 46px;
@@ -40,7 +37,7 @@
   scale: 1.15;
 }
 .window-button:active :is(.anticon, .window-caption-icon) {
-  scale: 1;
+  scale: 0.9;
 }
 .window-close:hover .window-caption-icon {
   color: var(--window-close-hover-text);
@@ -48,25 +45,6 @@
 .window-button:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: -4px;
-}
-
-.app-shell[data-window-material='acrylic'] .window-button:is(:focus-visible:not(:hover), :active) {
-  background: var(--window-acrylic-hover, var(--menu-hover));
-  backdrop-filter: blur(12px) saturate(135%);
-}
-.app-shell[data-window-material='acrylic'] .window-button:active {
-  background: var(--window-acrylic-active, var(--menu-selected));
-}
-.app-shell[data-window-material='acrylic'] .window-close {
-  --window-acrylic-hover: rgb(205 24 49 / 74%);
-  --window-acrylic-active: rgb(163 15 37 / 86%);
-}
-.app-shell[data-window-material='acrylic'] .window-close:is(:focus-visible:not(:hover), :active) {
-  color: white;
-  outline-color: white;
-}
-.app-shell[data-window-material='acrylic'] .window-close:active .window-caption-icon {
-  color: white;
 }
 
 @media (prefers-reduced-motion: reduce) {

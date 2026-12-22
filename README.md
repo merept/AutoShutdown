@@ -110,7 +110,20 @@ if ($status.ok -and $status.data.status -eq 'running') {
 
 PowerShell 中可通过 `$LASTEXITCODE` 读取退出码。
 
-## 开发与构建
+## 自部署远程控制
+
+部署时选择与正式安装版对应的 AutoShutdown 父仓库版本，按它锁定的提交克隆 Server 和 Web 子模块，再生成部署文件。无需查找发布包。
+
+将 [服务端](https://github.com/merept/AutoShotdownRemoteServer) 和 [网页端](https://github.com/merept/AutoShotdownRemoteWeb) 部署到公网，并为它们配置同一个 HTTPS 域名，例如 `https://remote.example.com`。用你自己的域名替换示例。这个地址既填在桌面设置中，也是在手机或其他电脑上打开控制网页的网址。
+
+1. 按 [DEPLOY.md](DEPLOY.md) 的命令部署服务端和控制网页。也可把指南交给 agent，提供部署主机和公网域名，由它协助配置。
+2. 在正式安装版中打开「设置 → 远程控制」，填入部署的公网 HTTPS 地址。离开输入框时会校验并保存。清空地址会关闭远控。
+3. 从桌面标题栏打开「远程控制」，开启「本机远控」并生成 PIN。用浏览器打开同一个 HTTPS 地址，输入 PIN，再在桌面确认该浏览器的控制授权。
+4. 同一浏览器保留站点 Cookie 时，重开控制页可直接恢复授权。可在桌面撤销浏览器授权。
+
+正式安装版接收远程电源命令后会执行真实操作，请只配置你信任的服务端。
+
+## 如何构建
 
 在 Windows x64 上准备 Node.js 24 LTS、npm、Rust 的 `x86_64-pc-windows-msvc` 工具链、Visual Studio C++ Build Tools 和 WebView2。环境配置见 [Tauri 官方文档](https://v2.tauri.app/start/prerequisites/#windows)。
 
@@ -121,10 +134,12 @@ npm ci
 npm run dev:tauri
 ```
 
-开发模式模拟关机。在另一个终端中运行以下命令可构建正式安装包：
+开发模式使用模拟关机。构建正式安装包：
 
 ```powershell
 npm run dist:tauri
 ```
 
-在线和离线安装包均输出到 `release/tauri/`。如需验证桌面流程，可先运行 `npm run preview:tauri` 生成模拟关机预览版，再运行 `npm run test:tauri`。
+正式包启用真实关机，输出在线安装包 `AutoShutdown_<版本>_x64_setup.exe` 和内置 WebView2 的离线安装包 `AutoShutdown_<版本>_x64_WebView2_setup.exe` 到 `release/tauri/`。如需验证桌面流程，先运行 `npm run preview:tauri` 生成模拟关机预览版，再运行 `npm run test:tauri` 与 `npm run test:cli`。
+
+签名的发布包使用 `build.cmd`，需要在 `%USERPROFILE%\.tauri\` 放置 `autoshutdown.key` 与 `autoshutdown.key.pub`。产物输出到 `release/tauri/signed/<版本>/`，并生成 GitHub 与 Gitee 的 `latest.json` 更新清单。密钥不随代码提交。

@@ -27,10 +27,10 @@ if (isTauri()) {
 dayjs.locale('zh-cn')
 const label = isTauri() ? getCurrentWebviewWindow().label : 'main'
 const WindowContent = label === 'shutdown-reminder' ? ReminderWindow
-  : import.meta.env.DEV && label === 'remote-control' ? RemoteControlPanel : App
+  : label === 'remote-control' ? RemoteControlPanel : App
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <WindowContent />
-    {import.meta.env.DEV && isTauri() && label === 'main' && <RemoteControlService />}
+    {isTauri() && label === 'main' && <RemoteControlService />}
   </React.StrictMode>
 )

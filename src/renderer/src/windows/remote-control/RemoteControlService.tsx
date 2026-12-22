@@ -6,7 +6,10 @@ import { remoteControlChannel } from '@/windows/remote-control/remote-control-ch
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState, Send, Identity, RemoteCommandResult } from '@/types/remote-control'
 
 export default function RemoteControlService() {
+  const [address, setAddress] = useState('')
   const [enabled, setEnabled] = useState(false)
+  const [savingToggle, setSavingToggle] = useState(false)
+  const pendingToggle = useRef<symbol | null>(null)
   const [online, setOnline] = useState(false)
   const [pin, setPin] = useState('')
   const [requests, setRequests] = useState<RemoteControlState['requests']>([])
@@ -14,6 +17,7 @@ export default function RemoteControlService() {
   const [error, setError] = useState('')
   const send = useRef<Send | null>(null)
   const commands = useRef(new Map<string, Promise<RemoteCommandResult>>())
+  const configured = Boolean(address)
 
   useEffect(() => {
     if (!pin) return
@@ -22,7 +26,7 @@ export default function RemoteControlService() {
   }, [pin])
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !address) return
 
     let stopped = false
     let socket: WebSocket | undefined
@@ -51,9 +55,7 @@ export default function RemoteControlService() {
     }
 
     function connect(identity: Identity) {
-      const endpoint = new URL('/device', window.location.href)
-      endpoint.protocol = 'ws:'
-      const connection = new WebSocket(endpoint)
+      const connection = new WebSocket(address)
       socket = connection
       send.current = message => {
         if (connection.readyState === WebSocket.OPEN) {
@@ -65,7 +67,14 @@ export default function RemoteControlService() {
       })
       connection.onmessage = event => {
         if (stopped || socket !== connection) return
-        const message = JSON.parse(event.data)
+        let message
+        try {
+          message = JSON.parse(event.data)
+        } catch {
+          connection.close()
+          return
+        }
+        if (!message || (!ready && message.type !== 'ready')) return
         switch (message.type) {
           case 'ready':
             ready = true
@@ -82,7 +91,7 @@ export default function RemoteControlService() {
             break
           case 'pair.request':
             setPin('')
-            setRequests(previous => [...previous, { id: message.id, accountLabel: message.accountLabel }])
+            setRequests(previous => [...previous, { id: message.id, browser: message.browser }])
             break
           case 'pair.controllers':
             setControllers(message.controllers)
@@ -91,7 +100,7 @@ export default function RemoteControlService() {
             const id = String(message.id)
             let execution = commands.current.get(id)
             if (!execution) {
-              execution = invoke('remote_control_command', { expiresAt: message.expiresAt, request: message.request })
+              execution = invoke('remote_control_command', { address, expiresAt: message.expiresAt, request: message.request })
                 .then(() => ({ ok: true }))
                 .catch(error => ({ ok: false, message: String(error) }))
               commands.current.set(id, execution)
@@ -116,6 +125,8 @@ export default function RemoteControlService() {
         setOnline(false)
         setPin('')
         setRequests([])
+        setControllers([])
+        setError('远控服务连接已断开，正在重试。')
         retry = setTimeout(() => connect(identity), 2500)
       }
     }
@@ -129,6 +140,7 @@ export default function RemoteControlService() {
         }
       })
     void invoke<Identity>('remote_device_identity', {
+      address,
       deviceId: crypto.randomUUID(),
       token: crypto.randomUUID() + '-' + crypto.randomUUID(),
     }).then(identity => {
@@ -145,7 +157,7 @@ export default function RemoteControlService() {
       socket?.close()
       unlisten?.()
     }
-  }, [enabled])
+  }, [address, enabled])
 
   function toggle(next: boolean) {
     setOnline(false)
@@ -154,6 +166,27 @@ export default function RemoteControlService() {
     setControllers([])
     setError('')
     setEnabled(next)
+  }
+
+  async function saveToggle(next: boolean) {
+    const request = Symbol()
+    pendingToggle.current = request
+    setSavingToggle(true)
+    try {
+      await invoke('set_remote_server_enabled', { address, enabled: next })
+      if (pendingToggle.current === request) {
+        toggle(next)
+      }
+    } catch (error) {
+      if (pendingToggle.current === request) {
+        setError(String(error))
+      }
+    } finally {
+      if (pendingToggle.current === request) {
+        pendingToggle.current = null
+        setSavingToggle(false)
+      }
+    }
   }
 
   function decide(id: string, accepted: boolean) {
@@ -166,12 +199,21 @@ export default function RemoteControlService() {
     switch (message.type) {
       case 'get':
         channel.current?.postMessage({
-          type: 'state', state: { enabled, online, pin, requests, controllers, error }
+          type: 'state', state: { configured, enabled, savingToggle, online, pin, requests, controllers, error }
         } satisfies RemoteControlMessage)
         break
       case 'toggle':
-        if (enabled !== message.enabled) {
-          toggle(message.enabled)
+        if (configured && enabled !== message.enabled && !pendingToggle.current) {
+          void saveToggle(message.enabled)
+        }
+        break
+      case 'server.changed':
+        if (address !== message.address) {
+          pendingToggle.current = null
+          setSavingToggle(false)
+          toggle(false)
+          commands.current.clear()
+          setAddress(message.address)
         }
         break
       case 'pair.open':
@@ -190,13 +232,28 @@ export default function RemoteControlService() {
 
   useEffect(() => {
     const connection = new BroadcastChannel(remoteControlChannel)
+    let active = true
+    let addressChanged = false
     channel.current = connection
     connection.onmessage = ({ data }: MessageEvent<RemoteControlMessage>) => {
       if (data.type !== 'state') {
+        if (data.type === 'server.changed') {
+          addressChanged = true
+        }
         handleAction(data)
       }
     }
+    void invoke<{ address: string; enabled: boolean }>('remote_server_settings').then(settings => {
+      if (active && !addressChanged) {
+        setAddress(settings.address)
+        setEnabled(Boolean(settings.address) && settings.enabled)
+      }
+    }).catch(error => {
+      if (active && !addressChanged) setError(String(error))
+    })
     return () => {
+      active = false
+      pendingToggle.current = null
       channel.current = null
       connection.close()
     }
@@ -204,9 +261,9 @@ export default function RemoteControlService() {
 
   useEffect(() => {
     channel.current?.postMessage({
-      type: 'state', state: { enabled, online, pin, requests, controllers, error }
+      type: 'state', state: { configured, enabled, savingToggle, online, pin, requests, controllers, error }
     } satisfies RemoteControlMessage)
-  }, [enabled, online, pin, requests, controllers, error])
+  }, [configured, enabled, savingToggle, online, pin, requests, controllers, error])
 
   return null
 }

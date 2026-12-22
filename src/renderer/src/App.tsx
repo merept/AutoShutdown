@@ -448,7 +448,7 @@ export default function App() {
         <TitleBar
           state={snapshot?.window ?? { maximized: false }}
           onError={setError}
-          onRemoteControl={import.meta.env.DEV && isTauri() ? () => {
+          onRemoteControl={isTauri() ? () => {
             void invoke('open_remote_window').catch(error => setError(String(error)))
           } : undefined}
           onClose={() => void requestWindowClose('request')}

@@ -509,22 +509,28 @@ fn cancel(app: AppHandle) -> Result<TaskSnapshot, String> {
 }
 
 #[tauri::command]
-fn remote_device_identity(app: AppHandle, device_id: String, token: String) -> Result<serde_json::Value, String> {
-    if !cfg!(debug_assertions) || cfg!(feature = "real-shutdown") {
-        return Err("首期远程控制仅支持模拟关机预览。".into());
-    }
+fn remote_device_identity(app: AppHandle, address: String, device_id: String, token: String) -> Result<serde_json::Value, String> {
     let desktop = app.state::<Desktop>();
     let _state = desktop.state.lock().unwrap();
-    let path = desktop.preferences_path.with_file_name("remote-device.json");
-    match fs::read(&path) {
-        Ok(contents) => return serde_json::from_slice(&contents).map_err(|error| error.to_string()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+    let settings = remote_window::read_settings(&desktop)?;
+    if !settings.enabled || settings.address != address {
+        return Err("远控已关闭或服务端地址已更改。".into());
+    }
+    let path = desktop.preferences_path.with_file_name("remote-server-devices.json");
+    let mut identities: serde_json::Map<String, serde_json::Value> = match fs::read(&path) {
+        Ok(contents) => serde_json::from_slice(&contents).map_err(|error| error.to_string())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
         Err(error) => return Err(error.to_string()),
+    };
+    if let Some(identity) = identities.get(&address) {
+        return Ok(identity.clone());
     }
     let identity = serde_json::json!({ "deviceId": device_id, "token": token });
+    identities.insert(address, identity.clone());
     let temporary = path.with_extension("tmp");
     fs::create_dir_all(path.parent().ok_or("找不到设备凭据目录。")?).map_err(|error| error.to_string())?;
-    fs::write(&temporary, identity.to_string()).map_err(|error| error.to_string())?;
+    fs::write(&temporary, serde_json::to_vec(&identities).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
     fs::rename(temporary, path).map_err(|error| error.to_string())?;
     Ok(identity)
 }
@@ -532,11 +538,13 @@ fn remote_device_identity(app: AppHandle, device_id: String, token: String) -> R
 #[tauri::command]
 fn remote_control_command(
     app: AppHandle,
+    address: String,
     expires_at: i64,
     request: serde_json::Value,
 ) -> Result<TaskSnapshot, String> {
-    if !cfg!(debug_assertions) || cfg!(feature = "real-shutdown") {
-        return Err("首期远程控制仅支持模拟关机预览。".into());
+    let settings = remote_window::read_settings(&app.state::<Desktop>())?;
+    if !settings.enabled || settings.address != address {
+        return Err("远控已关闭或服务端地址已更改。".into());
     }
     if expires_at <= now() {
         return Err("命令已过期。".into());
@@ -1209,6 +1217,11 @@ fn main() {
             cancel,
             remote_device_identity,
             remote_control_command,
+            remote_window::normalize_remote_server_address,
+            remote_window::remote_server_address,
+            remote_window::remote_server_settings,
+            remote_window::set_remote_server_enabled,
+            remote_window::open_remote_deployment_guide,
             remote_window::open_remote_window,
             remote_window::close_remote_window,
             restore_warning,

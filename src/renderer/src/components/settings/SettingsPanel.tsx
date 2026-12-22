@@ -1,9 +1,11 @@
 import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select, Slider } from 'antd'
 import { useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
 import type { AppTheme, CloseBehavior, WindowMaterial } from '../../../../shared/contracts'
 import { author, version } from '../../../../../package.json'
 import releaseNotes from '../../../../../RELEASE.md?raw'
 import ReleaseNotes from '@/components/settings/ReleaseNotes'
+import RemoteServerSetting from '@/components/settings/RemoteServerSetting'
 import type { SettingsPanelProps, RecoveryMinutesProps, SettingsOption } from '@/types/settings'
 
 const themeOptions: SettingsOption<AppTheme>[] = [
@@ -93,6 +95,7 @@ export default function SettingsPanel({
           />
         </div>
       </div>
+      {isTauri() && <RemoteServerSetting />}
       <section className="settings-row" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading">外观</h2>
         <div className="appearance-options">
