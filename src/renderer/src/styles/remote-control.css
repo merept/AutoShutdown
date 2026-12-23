@@ -35,10 +35,30 @@
 }
 
 .remote-pin .remote-pin-value {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
   font-size: 28px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.14em;
+}
+
+.remote-pin-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.remote-pin .remote-pin-qr {
+  margin-top: 6px;
+  padding: 14px;
+  border: 1px solid #e3e8ef;
+  border-radius: 12px;
+  background: #fff;
 }
 
 .remote-pair-request + .remote-pair-request {
@@ -51,4 +71,17 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.remote-browser-name,
+.remote-browser-alias-editor {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+
+.remote-browser-name > :is(.ant-avatar, .ant-btn),
+.remote-browser-alias-editor > .ant-btn {
+  flex-shrink: 0;
 }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod frontend;
 use auto_shutdown::{cli, scheduler};
 mod reminders;
@@ -180,8 +181,8 @@ impl Preferences {
                 .filter(|recovery| recovery.is_valid())
                 .unwrap_or_default(),
             check_for_updates_on_startup: value["checkForUpdatesOnStartup"].as_bool() == Some(true),
-            auto_start: value["autoStart"].as_bool() == Some(true),
-            auto_start_silent: value["autoStartSilent"].as_bool() == Some(true),
+            auto_start: false,
+            auto_start_silent: false,
             countdown_history: serde_json::from_value(value["countdownHistory"].clone())
                 .unwrap_or([HistoryEntry::Time(0); 5]),
             datetime_history: serde_json::from_value(value["datetimeHistory"].clone())
@@ -528,8 +529,12 @@ fn remote_device_identity(app: AppHandle, address: String, device_id: String, to
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
         Err(error) => return Err(error.to_string()),
     };
+    let name = std::env::var("COMPUTERNAME").ok().filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "AutoShutdown 桌面端".into());
     if let Some(identity) = identities.get(&address) {
-        return Ok(identity.clone());
+        let mut identity = identity.clone();
+        identity["name"] = serde_json::Value::String(name);
+        return Ok(identity);
     }
     let identity = serde_json::json!({ "deviceId": device_id, "token": token });
     identities.insert(address, identity.clone());
@@ -538,12 +543,32 @@ fn remote_device_identity(app: AppHandle, address: String, device_id: String, to
     fs::write(&temporary, serde_json::to_vec(&identities).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
     fs::rename(temporary, path).map_err(|error| error.to_string())?;
+    let mut identity = identity;
+    identity["name"] = serde_json::Value::String(name);
     Ok(identity)
 }
 
 #[tauri::command]
 fn remote_control_command(
     app: AppHandle,
+    address: String,
+    expires_at: i64,
+    request: serde_json::Value,
+) -> Result<TaskSnapshot, String> {
+    let mode = match request["kind"].as_str() {
+        Some("immediate") => "immediate",
+        Some("countdown") => "countdown",
+        Some("datetime") => "datetime",
+        Some("cancel") => "cancel",
+        _ => "unknown",
+    };
+    let result = run_remote_control_command(&app, address, expires_at, request);
+    reminders::log(&app, &format!("remote_command mode={mode} accepted={}", result.is_ok()));
+    result
+}
+
+fn run_remote_control_command(
+    app: &AppHandle,
     address: String,
     expires_at: i64,
     request: serde_json::Value,
@@ -559,8 +584,8 @@ fn remote_control_command(
     if kind == "cancel" {
         let id = request["taskId"].as_str().filter(|value| !value.is_empty())
             .ok_or("缺少任务 ID。")?;
-        cancel_task(&app, Some(id), true).map_err(|(_, message)| message)?;
-        return Ok(publish(&app).task);
+        cancel_task(app, Some(id), true).map_err(|(_, message)| message)?;
+        return Ok(publish(app).task);
     }
     let schedule = match kind {
         "immediate" => ScheduleRequest::Countdown { hours: 0, minutes: 0, seconds: 1 },
@@ -592,7 +617,7 @@ fn remote_control_command(
     if options.force && options.action.suspends() {
         return Err("睡眠和休眠不支持强制执行。".into());
     }
-    start_task(&app, schedule, (options.action, options.force), false, options.skip_when_busy)
+    start_task(app, schedule, (options.action, options.force), false, options.skip_when_busy)
         .map_err(|(_, message)| message)
 }
 
@@ -940,45 +965,16 @@ fn set_check_for_updates_on_startup(app: AppHandle, enabled: bool) -> Result<Pre
     Ok(preferences)
 }
 
-fn apply_auto_start(enabled: bool, silent: bool) -> Result<(), String> {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
-    use winreg::RegKey;
-
-    let run_key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Run",
-            KEY_SET_VALUE,
-        )
-        .map_err(|error| format!("无法访问开机启动项：{error}"))?;
-    if enabled {
-        let exe = std::env::current_exe().map_err(|error| format!("无法定位程序路径：{error}"))?;
-        let mut command = exe.to_string_lossy().to_string();
-        if silent {
-            command.push_str(" --tray");
-        }
-        run_key.set_value("AutoShutdown", &command)
-            .map_err(|error| format!("无法设置开机启动：{error}"))
-    } else {
-        match run_key.delete_value("AutoShutdown") {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("无法移除开机启动项：{error}")),
-        }
-    }
-}
-
 #[tauri::command]
 fn set_auto_start(app: AppHandle, enabled: bool) -> Result<Preferences, String> {
     let desktop = app.state::<Desktop>();
     {
         let mut state = desktop.state.lock().unwrap();
-        apply_auto_start(enabled, state.preferences.auto_start_silent)?;
-        let preferences = Preferences {
-            auto_start: enabled,
-            ..state.preferences
-        };
-        preferences.save(&desktop.preferences_path)?;
-        state.preferences = preferences;
+        autostart::write(enabled.then_some(state.preferences.auto_start_silent))?;
+        state.preferences.auto_start = enabled;
+        if !enabled {
+            state.preferences.auto_start_silent = false;
+        }
     }
     Ok(publish(&app).preferences)
 }
@@ -988,15 +984,11 @@ fn set_auto_start_silent(app: AppHandle, silent: bool) -> Result<Preferences, St
     let desktop = app.state::<Desktop>();
     {
         let mut state = desktop.state.lock().unwrap();
-        if state.preferences.auto_start {
-            apply_auto_start(true, silent)?;
+        if !state.preferences.auto_start {
+            return Err("请先开启登录 Windows 后自动启动。".into());
         }
-        let preferences = Preferences {
-            auto_start_silent: silent,
-            ..state.preferences
-        };
-        preferences.save(&desktop.preferences_path)?;
-        state.preferences = preferences;
+        autostart::write(Some(silent))?;
+        state.preferences.auto_start_silent = silent;
     }
     Ok(publish(&app).preferences)
 }
@@ -1176,11 +1168,19 @@ fn main() {
                     .with_file_name("auto-shutdown")
                     .join("preferences.json"),
             ];
-            let preferences = existing
+            let mut preferences = existing
                 .iter()
                 .find(|path| path.is_file())
                 .map(|path| Preferences::read(path, &preferences_path))
                 .unwrap_or_default();
+            match autostart::read() {
+                Ok(Some(silent)) => {
+                    preferences.auto_start = true;
+                    preferences.auto_start_silent = silent;
+                }
+                Ok(None) => {}
+                Err(error) => eprintln!("{error}"),
+            }
             let tray_status =
                 MenuItem::with_id(app, "status", "当前没有关机任务", false, None::<&str>)?;
             let tray_cancel =
@@ -1268,7 +1268,7 @@ fn main() {
                 result
             })?;
 
-            reminders::log(handle, &format!("app_started pid={}", std::process::id()));
+            reminders::log(handle, &format!("app_started pid={} silent={silent}", std::process::id()));
             publish(handle);
             if silent && handle.tray_by_id("main").is_none() {
                 return Err("无法创建静默启动所需的系统托盘".into());
@@ -1290,7 +1290,9 @@ fn main() {
             remote_window::remote_server_address,
             remote_window::remote_server_settings,
             remote_window::set_remote_server_enabled,
+            remote_window::log_remote_event,
             remote_window::open_remote_deployment_guide,
+            remote_window::remote_pairing_link,
             remote_window::open_remote_window,
             remote_window::close_remote_window,
             restore_warning,

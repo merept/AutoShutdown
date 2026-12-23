@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
-import { KeyOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
-import { Alert, Avatar, Badge, Button, Card, ConfigProvider, Empty, Popconfirm, Space, Switch, Typography, theme } from 'antd'
+import { CheckOutlined, CloseOutlined, EditOutlined, KeyOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, Avatar, Badge, Button, Card, ConfigProvider, Empty, Input, Popconfirm, Space, Switch, Typography, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import type { AppTheme, WindowMaterial } from '../../../../shared/contracts'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import TitleBar from '@/components/layout/TitleBar'
+import RemotePairingCode from './RemotePairingCode'
 import { acrylicStyle } from '@/utils/acrylic'
 import '@/styles/remote-control.css'
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState } from '@/types/remote-control'
@@ -13,6 +14,8 @@ import type { RemoteControlAction, RemoteControlMessage, RemoteControlState } fr
 const colorScheme = '(prefers-color-scheme: dark)'
 
 export default function RemoteControlPanel() {
+  const [editing, setEditing] = useState<{ id: string; alias: string }>()
+  const aliasEditor = useRef<HTMLSpanElement>(null)
   const [state, setState] = useState<RemoteControlState | null>(null)
   const [windowError, setWindowError] = useState('')
   const channel = useRef<BroadcastChannel | null>(null)
@@ -70,6 +73,35 @@ export default function RemoteControlPanel() {
     channel.current?.postMessage(action)
   }
 
+  const editingBrowser = editing?.id
+
+  useEffect(() => {
+    if (!editingBrowser) return
+
+    function cancelAlias() {
+      setEditing(undefined)
+    }
+
+    function cancelOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !aliasEditor.current?.contains(event.target)) {
+        cancelAlias()
+      }
+    }
+
+    document.addEventListener('pointerdown', cancelOutside, true)
+    window.addEventListener('blur', cancelAlias)
+    return () => {
+      document.removeEventListener('pointerdown', cancelOutside, true)
+      window.removeEventListener('blur', cancelAlias)
+    }
+  }, [editingBrowser])
+
+  function saveAlias() {
+    if (!editing || !online) return
+    send({ type: 'pair.rename', browser: editing.id, alias: editing.alias.trim() })
+    setEditing(undefined)
+  }
+
   const status = !state ? '正在读取远控设置' : !configured ? '请先在设置中配置远控服务端地址'
     : online ? '已连接远控服务端' : enabled ? '正在连接远控服务端' : '远控已关闭'
   return (
@@ -125,10 +157,7 @@ export default function RemoteControlPanel() {
             </Button>
           }>
             {pin ? (
-              <div className="remote-pin" aria-live="polite">
-                <Typography.Text type="secondary">配对 PIN · 两分钟内有效</Typography.Text>
-                <Typography.Text className="remote-pin-value" copyable={{ text: pin }}>{pin}</Typography.Text>
-              </div>
+              <RemotePairingCode key={pin} pin={pin} onError={setWindowError} />
             ) : requests.length === 0 && (
               <Typography.Text type="secondary">
                 {online ? '生成 PIN 后，在远控网页输入并在此确认授权。' : '开启远控并连接服务后即可配对。'}
@@ -153,10 +182,29 @@ export default function RemoteControlPanel() {
               <ul className="remote-controller-list">
                 {controllers.map(controller => (
                   <li key={controller.id} className="remote-window-row">
-                    <Space>
+                    <div className="remote-browser-name">
                       <Avatar size="small" icon={<UserOutlined />} />
-                      <Typography.Text>{`浏览器 ${controller.label}`}</Typography.Text>
-                    </Space>
+                      {editing?.id === controller.id ? (
+                        <span className="remote-browser-alias-editor" ref={aliasEditor}>
+                          <Input size="small" autoFocus maxLength={40} aria-label="浏览器别名" value={editing.alias}
+                            placeholder={`浏览器 ${controller.label}`} onPressEnter={saveAlias}
+                            onKeyDown={event => {
+                              if (event.key === 'Escape') setEditing(undefined)
+                            }}
+                            onChange={event => setEditing({ id: controller.id, alias: event.target.value })} />
+                          <Button size="small" type="text" danger icon={<CloseOutlined />} aria-label="取消修改浏览器别名" onClick={() => setEditing(undefined)} />
+                          <Button size="small" variant="text" color="green" icon={<CheckOutlined />} aria-label="保存浏览器别名" disabled={!online} onClick={saveAlias} />
+                        </span>
+                      ) : (
+                        <>
+                          <Typography.Text ellipsis title={controller.alias || `浏览器 ${controller.label}`}>
+                            {controller.alias || `浏览器 ${controller.label}`}
+                          </Typography.Text>
+                          <Button size="small" type="text" disabled={!online} icon={<EditOutlined />} aria-label="编辑浏览器别名"
+                            onClick={() => setEditing({ id: controller.id, alias: controller.alias ?? '' })} />
+                        </>
+                      )}
+                    </div>
                     <Popconfirm
                       placement="topRight"
                       arrow={false}

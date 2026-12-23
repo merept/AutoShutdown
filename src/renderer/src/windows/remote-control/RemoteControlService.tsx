@@ -5,6 +5,10 @@ import type { AppSnapshot } from '../../../../shared/contracts'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState, Send, Identity, RemoteCommandResult } from '@/types/remote-control'
 
+function logRemoteEvent(event: string) {
+  void invoke('log_remote_event', { event }).catch(() => {})
+}
+
 export default function RemoteControlService() {
   const [address, setAddress] = useState('')
   const [enabled, setEnabled] = useState(false)
@@ -33,6 +37,7 @@ export default function RemoteControlService() {
     let retry: ReturnType<typeof setTimeout> | undefined
     let unlisten: (() => void) | undefined
     let ready = false
+    let reportedDisconnect = false
 
     function publish(snapshot: AppSnapshot, id?: string) {
       if (!ready) return
@@ -63,7 +68,7 @@ export default function RemoteControlService() {
         }
       }
       connection.onopen = () => send.current?.({
-        type: 'hello', version: 1, name: 'AutoShutdown 桌面端', ...identity,
+        type: 'hello', version: 1, ...identity,
       })
       connection.onmessage = event => {
         if (stopped || socket !== connection) return
@@ -78,6 +83,8 @@ export default function RemoteControlService() {
         switch (message.type) {
           case 'ready':
             ready = true
+            reportedDisconnect = false
+            logRemoteEvent('connected')
             setOnline(true)
             setError('')
             refresh()
@@ -87,9 +94,11 @@ export default function RemoteControlService() {
             refresh(message.id)
             break
           case 'pair.code':
+            logRemoteEvent('pair_code_opened')
             setPin(message.pin)
             break
           case 'pair.request':
+            logRemoteEvent('pair_requested')
             setPin('')
             setRequests(previous => [...previous, { id: message.id, browser: message.browser }])
             break
@@ -121,6 +130,10 @@ export default function RemoteControlService() {
       }
       connection.onclose = () => {
         if (stopped) return
+        if (!reportedDisconnect) {
+          logRemoteEvent('disconnected')
+          reportedDisconnect = true
+        }
         ready = false
         setOnline(false)
         setPin('')
@@ -146,7 +159,10 @@ export default function RemoteControlService() {
     }).then(identity => {
       if (!stopped) connect(identity)
     }).catch(error => {
-      if (!stopped) setError(String(error))
+      if (!stopped) {
+        logRemoteEvent('identity_failed')
+        setError(String(error))
+      }
     })
 
     return () => {
@@ -191,6 +207,7 @@ export default function RemoteControlService() {
 
   function decide(id: string, accepted: boolean) {
     send.current?.({ type: 'pair.decide', id, accepted })
+    logRemoteEvent(accepted ? 'pair_approved' : 'pair_denied')
     setRequests(previous => previous.filter(item => item.id !== id))
   }
 
@@ -217,9 +234,13 @@ export default function RemoteControlService() {
         }
         break
       case 'pair.open':
+      case 'pair.rename':
       case 'pair.revoke':
         if (online) {
           send.current?.(message)
+          if (message.type === 'pair.revoke') {
+            logRemoteEvent('revoke_requested')
+          }
         }
         break
       case 'pair.decide':

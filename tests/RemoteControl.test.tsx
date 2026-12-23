@@ -3,11 +3,13 @@ import './setup'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 import RemoteControlService from '../src/renderer/src/windows/remote-control/RemoteControlService'
 import RemoteControlPanel from '../src/renderer/src/windows/remote-control/RemoteControlPanel'
 import RemoteServerSetting from '../src/renderer/src/components/settings/RemoteServerSetting'
 
 const address = 'wss://remote.example.test/device'
+const pairingLink = 'https://remote.example.test/?pin=12345678'
 let savedAddress = address
 let savedEnabled = false
 
@@ -23,6 +25,7 @@ vi.mock('@tauri-apps/api/core', async importOriginal => ({
       return savedAddress
     }
     if (command === 'remote_server_settings') return { address: savedAddress, enabled: savedEnabled }
+    if (command === 'remote_pairing_link') return pairingLink
     if (command === 'set_remote_server_enabled') {
       savedEnabled = Boolean(args?.enabled)
     }
@@ -68,6 +71,18 @@ it('开关状态在程序重启时恢复，关闭远控窗口时保持原连接'
     const [socket] = sockets
     await act(async () => socket.onmessage?.({ data: JSON.stringify({ type: 'ready' }) }))
     await screen.findByText('已连接远控服务端')
+    expect(invoke).toHaveBeenCalledWith('log_remote_event', { event: 'connected' })
+    await act(async () => socket.onmessage?.({ data: JSON.stringify({ type: 'pair.code', pin: '12345678' }) }))
+    expect(invoke).toHaveBeenCalledWith('log_remote_event', { event: 'pair_code_opened' })
+    await screen.findByText('手机扫码发起配对')
+    const writeClipboard = vi.spyOn(navigator.clipboard, 'writeText')
+    await user.click(screen.getByRole('button', { name: '复制 PIN 12345678' }))
+    expect(writeClipboard).toHaveBeenLastCalledWith('12345678')
+    await user.click(screen.getByRole('button', { name: '复制配对链接' }))
+    expect(writeClipboard).toHaveBeenLastCalledWith(pairingLink)
+    await user.click(screen.getByRole('button', { name: '打开配对链接' }))
+    expect(invoke).toHaveBeenCalledWith('remote_pairing_link', { pin: '12345678', open: true })
+    writeClipboard.mockRestore()
 
     panel.unmount()
     expect(socket.close).not.toHaveBeenCalled()

@@ -5,7 +5,7 @@ export type RemoteControlState = {
   online: boolean
   pin: string
   requests: { id: string; browser: string }[]
-  controllers: { id: string; label: string }[]
+  controllers: { id: string; label: string; alias?: string }[]
   error: string
 }
 
@@ -16,6 +16,7 @@ export type RemoteControlAction =
   | { type: 'pair.open' }
   | { type: 'pair.decide'; id: string; accepted: boolean }
   | { type: 'pair.revoke'; browser: string }
+  | { type: 'pair.rename'; browser: string; alias: string }
 
 export type RemoteControlMessage = RemoteControlAction | { type: 'state'; state: RemoteControlState }
 
@@ -24,6 +25,7 @@ export type Send = (message: Record<string, unknown>) => void
 export type Identity = {
   deviceId: string
   token: string
+  name: string
 }
 
 export type RemoteCommandResult = {
