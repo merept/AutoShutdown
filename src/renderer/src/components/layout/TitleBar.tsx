@@ -1,4 +1,5 @@
-import { LinkOutlined } from '@ant-design/icons'
+import { DisconnectOutlined, LinkOutlined } from '@ant-design/icons'
+import { theme } from 'antd'
 import { useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -11,9 +12,11 @@ export default function TitleBar({
   onError,
   onClose,
   title = '自动关机',
-  onRemoteControl
+  onRemoteControl,
+  remoteConnection = 'unconfigured'
 }: TitleBarProps) {
   const [snapHovered, setSnapHovered] = useState(false)
+  const { token } = theme.useToken()
   const maximizeLabel = state?.maximized ? '还原' : '最大化'
   const hasWindowControls = Boolean(state)
 
@@ -48,10 +51,13 @@ export default function TitleBar({
             <button
               type="button"
               className="window-button"
+              style={{ fontSize: 16 }}
               aria-label="远程控制"
               onClick={onRemoteControl}
             >
-              <LinkOutlined />
+              {remoteConnection === 'disconnected'
+                ? <DisconnectOutlined style={{ color: token.colorError }} />
+                : <LinkOutlined style={remoteConnection === 'connected' ? { color: '#419d1d' } : undefined} />}
             </button>
           </HoverPopover>
         )}

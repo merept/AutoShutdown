@@ -1,6 +1,7 @@
 ﻿!define AUTOSHUTDOWN_NAME "AutoShutdown"
 !define SHORTCUT_NAME "自动关机"
 !define MUI_CUSTOMFUNCTION_GUIEND LocalizeDesktopShortcutAfterFinish
+!include "${__FILEDIR__}\..\out\frontend-assets.nsh"
 Var AutoShutdownInstallCompleted
 
 !macro UpdateCliPath operation
@@ -44,10 +45,38 @@ Var AutoShutdownInstallCompleted
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro UpdateCliPath add
+  Call RemoveStaleFrontendAssets
   StrCpy $AutoShutdownInstallCompleted 1
   !insertmacro LocalizeShortcut "$SMPROGRAMS"
   !insertmacro LocalizeShortcut "$DESKTOP"
 !macroend
+
+Function RemoveStaleFrontendAssets
+  Push $0
+  Push $1
+  Push $2
+
+  FindFirst $0 $1 "$INSTDIR\resources\frontend\assets\index-*"
+  ${While} $1 != ""
+    !insertmacro SkipCurrentFrontendAsset
+    StrCpy $2 $1 6
+    ${If} $2 == "index-"
+      ${GetFileExt} "$1" $2
+      ${If} $2 == "js"
+      ${OrIf} $2 == "css"
+        Delete "$INSTDIR\resources\frontend\assets\$1"
+      ${EndIf}
+    ${EndIf}
+    nextAsset:
+    FindNext $0 $1
+  ${EndWhile}
+  FindClose $0
+  ClearErrors
+
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
 
 Function LocalizeDesktopShortcutAfterFinish
   ; Interactive installation creates the optional desktop shortcut on the finish page.

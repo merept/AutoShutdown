@@ -25,12 +25,16 @@ if (isTauri()) {
   window.shutdownApp = createTauriAPI()
 }
 dayjs.locale('zh-cn')
+
+function DesktopWindow() {
+  return <RemoteControlService>{remoteConnection => <App remoteConnection={remoteConnection} />}</RemoteControlService>
+}
+
 const label = isTauri() ? getCurrentWebviewWindow().label : 'main'
 const WindowContent = label === 'shutdown-reminder' ? ReminderWindow
-  : label === 'remote-control' ? RemoteControlPanel : App
+  : label === 'remote-control' ? RemoteControlPanel : isTauri() ? DesktopWindow : App
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <WindowContent />
-    {isTauri() && label === 'main' && <RemoteControlService />}
   </React.StrictMode>
 )

@@ -12,6 +12,7 @@ import ReleaseNotes from '@/components/settings/ReleaseNotes'
 import SettingsPanel from '@/components/settings/SettingsPanel'
 import Sidebar from '@/components/layout/Sidebar'
 import TitleBar from '@/components/layout/TitleBar'
+import type { RemoteConnectionStatus } from '@/types/layout'
 import { acrylicStyle } from '@/utils/acrylic'
 import { powerChoices, powerLabel, supportsPowerAction } from '@/utils/powerAction'
 import { durationInSeconds } from '@/utils/scheduleTime'
@@ -33,7 +34,7 @@ function describeSleepRecovery(recovery?: SleepRecovery, force?: boolean, action
   }
 }
 
-export default function App() {
+export default function App({ remoteConnection }: { remoteConnection?: RemoteConnectionStatus }) {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null)
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.(colorScheme).matches ?? false)
 
@@ -447,6 +448,7 @@ export default function App() {
         style={acrylicStyle(opacity)}
       >
         <TitleBar
+          remoteConnection={remoteConnection}
           state={snapshot?.window ?? { maximized: false }}
           onError={setError}
           onRemoteControl={isTauri() ? () => {

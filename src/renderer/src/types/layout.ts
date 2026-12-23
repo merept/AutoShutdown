@@ -1,5 +1,7 @@
 import type { ScheduleRequest, WindowState } from '../../../shared/contracts'
 
+export type RemoteConnectionStatus = 'unconfigured' | 'disconnected' | 'connected'
+
 export type SidebarProps = {
   collapsed: boolean
   mode: ScheduleRequest['mode']
@@ -16,5 +18,6 @@ export type TitleBarProps = {
   onError?: (message: string) => void
   title?: string
   onRemoteControl?: () => void
+  remoteConnection?: RemoteConnectionStatus
   onClose: () => void
 }

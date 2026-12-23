@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core'
 import RemoteControlService from '../src/renderer/src/windows/remote-control/RemoteControlService'
 import RemoteControlPanel from '../src/renderer/src/windows/remote-control/RemoteControlPanel'
 import RemoteServerSetting from '../src/renderer/src/components/settings/RemoteServerSetting'
+import TitleBar from '../src/renderer/src/components/layout/TitleBar'
 
 const address = 'wss://remote.example.test/device'
 const pairingLink = 'https://remote.example.test/?pin=12345678'
@@ -59,18 +60,28 @@ it('开关状态在程序重启时恢复，关闭远控窗口时保持原连接'
     onSnapshot: vi.fn(() => () => {})
   })
 
-  let service = render(<RemoteControlService />)
+  const renderService = () => render(
+    <RemoteControlService>
+      {remoteConnection => <TitleBar remoteConnection={remoteConnection} onRemoteControl={() => {}} onClose={() => {}} />}
+    </RemoteControlService>
+  )
+  let service = renderService()
   let panel = render(<RemoteControlPanel />)
   try {
     const user = userEvent.setup()
     const toggle = screen.getByRole('switch', { name: '本机远控' })
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).not.toBeChecked()
+    const titleButton = screen.getByRole('button', { name: '远程控制' })
+    expect(titleButton.querySelector('.anticon-disconnect')).toBeInTheDocument()
     await user.click(toggle)
     await waitFor(() => expect(sockets).toHaveLength(1))
+    expect(titleButton.querySelector('.anticon-disconnect')).toBeInTheDocument()
     const [socket] = sockets
     await act(async () => socket.onmessage?.({ data: JSON.stringify({ type: 'ready' }) }))
     await screen.findByText('已连接远控服务端')
+    expect(titleButton.querySelector('.anticon-link')).toBeInTheDocument()
+    expect(invoke).toHaveBeenLastCalledWith('set_remote_tray_connected', { connected: true })
     expect(invoke).toHaveBeenCalledWith('log_remote_event', { event: 'connected' })
     await act(async () => socket.onmessage?.({ data: JSON.stringify({ type: 'pair.code', pin: '12345678' }) }))
     expect(invoke).toHaveBeenCalledWith('log_remote_event', { event: 'pair_code_opened' })
@@ -94,12 +105,16 @@ it('开关状态在程序重启时恢复，关闭远控窗口时保持原连接'
     service.unmount()
     panel.unmount()
     expect(savedEnabled).toBe(true)
-    service = render(<RemoteControlService />)
+    service = renderService()
     panel = render(<RemoteControlPanel />)
     await waitFor(() => expect(sockets).toHaveLength(2))
     expect(screen.getByRole('switch', { name: '本机远控' })).toBeChecked()
+    await act(async () => sockets[1].onmessage?.({ data: JSON.stringify({ type: 'ready' }) }))
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('set_remote_tray_connected', { connected: true }))
     await user.click(screen.getByRole('switch', { name: '本机远控' }))
     await waitFor(() => expect(sockets[1].close).toHaveBeenCalledOnce())
+    expect(invoke).toHaveBeenLastCalledWith('set_remote_tray_connected', { connected: false })
+    expect(screen.getByRole('button', { name: '远程控制' }).querySelector('.anticon-disconnect')).toBeInTheDocument()
 
     service.unmount()
     panel.unmount()
@@ -137,7 +152,9 @@ it('地址验证通过前禁用远控，保存时保留输入内容并在完成�
   })
 
   const view = render(<>
-    <RemoteControlService />
+    <RemoteControlService>
+      {remoteConnection => <TitleBar remoteConnection={remoteConnection} onRemoteControl={() => {}} onClose={() => {}} />}
+    </RemoteControlService>
     <RemoteControlPanel />
     <RemoteServerSetting />
   </>)
@@ -145,6 +162,8 @@ it('地址验证通过前禁用远控，保存时保留输入内容并在完成�
     const input = screen.getByLabelText('远控服务端地址')
     const toggle = screen.getByRole('switch', { name: '本机远控' })
     await screen.findByText('请先在设置中配置远控服务端地址')
+    const titleButton = screen.getByRole('button', { name: '远程控制' })
+    expect(titleButton.querySelector<HTMLElement>('.anticon-link')?.style.color).toBe('')
     expect(toggle).toBeDisabled()
     await waitFor(() => expect(input).toBeEnabled())
     fireEvent.change(input, { target: { value: 'https://remote.example.test' } })
@@ -159,6 +178,7 @@ it('地址验证通过前禁用远控，保存时保留输入内容并在完成�
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(input).toHaveValue(address)
     expect(savedAddress).toBe(address)
+    expect(titleButton.querySelector('.anticon-disconnect')).toBeInTheDocument()
   } finally {
     view.unmount()
     savedAddress = address

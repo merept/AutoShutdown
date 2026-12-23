@@ -218,6 +218,7 @@ impl Preferences {
 #[derive(Default)]
 struct State {
     scheduler: Scheduler,
+    remote_connected: bool,
     preferences: Preferences,
     exit_pending: bool,
     pending_window_exit: Option<String>,
@@ -234,6 +235,8 @@ struct Desktop {
     tray_delay_ten: MenuItem<tauri::Wry>,
     tray_feedback: MenuItem<tauri::Wry>,
     active_tray_icon: Image<'static>,
+    connected_tray_icon: Image<'static>,
+    active_connected_tray_icon: Image<'static>,
 }
 
 #[derive(Clone, Serialize)]
@@ -400,26 +403,53 @@ fn publish(app: &AppHandle) -> AppSnapshot {
         .tray_cancel
         .set_enabled(value.task.status == Status::Running);
     if let Some(tray) = app.tray_by_id("main") {
-        let icon = if value.task.task.is_some() {
-            Some(&desktop.active_tray_icon)
-        } else {
-            app.default_window_icon()
-        };
-        let _ = tray.set_icon(icon.cloned());
         let _ = tray.set_tooltip(Some(format!("AutoShutdown · {text}")));
     }
+    update_tray_icon(app);
     let _ = app.emit_to("main", "app:snapshot-changed", &value);
     let _ = app.emit_to("shutdown-reminder", "app:snapshot-changed", &value);
     let _ = app.emit_to(remote_window::LABEL, "app:snapshot-changed", &value);
     value
 }
 
-fn with_tray_badge(icon: &Image<'_>) -> Image<'static> {
+fn update_tray_icon(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id("main") else {
+        return;
+    };
+    let desktop = app.state::<Desktop>();
+    let icon = {
+        let state = desktop.state.lock().unwrap();
+        match (state.scheduler.is_active(), state.remote_connected) {
+            (true, true) => Some(&desktop.active_connected_tray_icon),
+            (true, false) => Some(&desktop.active_tray_icon),
+            (false, true) => Some(&desktop.connected_tray_icon),
+            (false, false) => app.default_window_icon(),
+        }
+    };
+    let _ = tray.set_icon(icon.cloned());
+}
+
+#[tauri::command]
+fn set_remote_tray_connected(window: WebviewWindow, connected: bool) {
+    if window.label() != "main" {
+        return;
+    }
+    let app = window.app_handle();
+    app.state::<Desktop>().state.lock().unwrap().remote_connected = connected;
+    update_tray_icon(app);
+}
+
+fn with_tray_badge(icon: &Image<'_>, connected: bool) -> Image<'static> {
     let (width, height) = (icon.width(), icon.height());
     let mut rgba = icon.rgba().to_vec();
-    let radius = f64::from(width.min(height)) * 0.16;
-    let center_x = f64::from(width) - radius - 1.0;
-    let center_y = radius + 1.0;
+    let size = f64::from(width.min(height));
+    let (radius, center_x, center_y, fill) = if connected {
+        let radius = size * 0.15;
+        (radius, radius + 1.0, f64::from(height) - radius - 1.0, [43, 170, 74, 255])
+    } else {
+        let radius = size * 0.16;
+        (radius, f64::from(width) - radius - 1.0, radius + 1.0, [255, 59, 48, 255])
+    };
     for y in 0..height {
         for x in 0..width {
             let distance = (f64::from(x) + 0.5 - center_x)
@@ -427,7 +457,7 @@ fn with_tray_badge(icon: &Image<'_>) -> Image<'static> {
             if distance <= radius {
                 let start = ((y * width + x) * 4) as usize;
                 let color = if distance <= radius * 0.72 {
-                    [255, 59, 48, 255]
+                    fill
                 } else {
                     [255, 255, 255, 255]
                 };
@@ -436,6 +466,20 @@ fn with_tray_badge(icon: &Image<'_>) -> Image<'static> {
         }
     }
     Image::new_owned(rgba, width, height)
+}
+
+#[test]
+fn remote_tray_badge_uses_the_lower_left_and_preserves_the_task_badge() {
+    let icon = Image::new_owned(vec![0; 32 * 32 * 4], 32, 32);
+    let task_icon = with_tray_badge(&icon, false);
+    let connected_icon = with_tray_badge(&icon, true);
+    let both = with_tray_badge(&task_icon, true);
+    let lower_left = (26 * 32 + 5) * 4;
+    let upper_right = (6 * 32 + 25) * 4;
+    assert_eq!(&task_icon.rgba()[lower_left..lower_left + 4], &[0, 0, 0, 0]);
+    assert_eq!(&connected_icon.rgba()[upper_right..upper_right + 4], &[0, 0, 0, 0]);
+    assert_eq!(&both.rgba()[lower_left..lower_left + 4], &[43, 170, 74, 255]);
+    assert_eq!(&both.rgba()[upper_right..upper_right + 4], &[255, 59, 48, 255]);
 }
 
 #[tauri::command]
@@ -1204,6 +1248,10 @@ fn main() {
                     &exit,
                 ],
             )?;
+            let icon = app.default_window_icon().expect("app icon");
+            let active_tray_icon = with_tray_badge(icon, false);
+            let connected_tray_icon = with_tray_badge(icon, true);
+            let active_connected_tray_icon = with_tray_badge(&active_tray_icon, true);
             app.manage(Desktop {
                 state: Mutex::new(State {
                     preferences,
@@ -1216,7 +1264,9 @@ fn main() {
                 tray_delay_five,
                 tray_delay_ten,
                 tray_feedback,
-                active_tray_icon: with_tray_badge(app.default_window_icon().expect("app icon")),
+                active_tray_icon,
+                connected_tray_icon,
+                active_connected_tray_icon,
             });
             let tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().expect("app icon").clone())
@@ -1290,6 +1340,7 @@ fn main() {
             remote_window::remote_server_address,
             remote_window::remote_server_settings,
             remote_window::set_remote_server_enabled,
+            set_remote_tray_connected,
             remote_window::log_remote_event,
             remote_window::open_remote_deployment_guide,
             remote_window::remote_pairing_link,

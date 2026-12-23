@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import type { AppSnapshot } from '../../../../shared/contracts'
+import type { RemoteConnectionStatus } from '@/types/layout'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState, Send, Identity, RemoteCommandResult } from '@/types/remote-control'
 
@@ -9,7 +10,9 @@ function logRemoteEvent(event: string) {
   void invoke('log_remote_event', { event }).catch(() => {})
 }
 
-export default function RemoteControlService() {
+export default function RemoteControlService({ children }: {
+  children?: (status: RemoteConnectionStatus) => ReactNode
+}) {
   const [address, setAddress] = useState('')
   const [enabled, setEnabled] = useState(false)
   const [savingToggle, setSavingToggle] = useState(false)
@@ -22,6 +25,11 @@ export default function RemoteControlService() {
   const send = useRef<Send | null>(null)
   const commands = useRef(new Map<string, Promise<RemoteCommandResult>>())
   const configured = Boolean(address)
+  const connected = configured && enabled && online
+
+  useEffect(() => {
+    void invoke('set_remote_tray_connected', { connected }).catch(() => {})
+  }, [connected])
 
   useEffect(() => {
     if (!pin) return
@@ -286,5 +294,6 @@ export default function RemoteControlService() {
     } satisfies RemoteControlMessage)
   }, [configured, enabled, savingToggle, online, pin, requests, controllers, error])
 
-  return null
+  const status = configured ? (connected ? 'connected' : 'disconnected') : 'unconfigured'
+  return children?.(status) ?? null
 }
