@@ -145,6 +145,7 @@ body:has([data-popup-material='acrylic']) :is(
 
 body:has([data-popup-material='acrylic']) :is(
   .ant-dropdown .ant-dropdown-menu,
+  .ant-dropdown-menu-submenu-popup .ant-dropdown-menu,
   .ant-select-dropdown,
   .ant-picker-dropdown .ant-picker-panel-container,
   .ant-popover .ant-popover-container,
