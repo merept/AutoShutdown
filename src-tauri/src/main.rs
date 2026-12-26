@@ -523,15 +523,22 @@ fn start_task(
         let mut preferences = state.preferences;
         preferences.skip_warning |= skip_warning && !force;
         let recent = |seconds| SavedSchedule { seconds, action, force, skip_when_busy };
-        if matches!(request, ScheduleRequest::Countdown { .. }) {
-            task_history::remember(&mut preferences.countdown_history, recent((target_at - started_at) / 1000), 0);
-        } else if let (Some(start), Some(target)) = (
-            Local.timestamp_millis_opt(started_at).single(),
-            Local.timestamp_millis_opt(target_at).single(),
-        ) {
-            let days = (target.date_naive() - start.date_naive()).num_days();
-            if let Some(seconds) = task_history::datetime_history_seconds(days, target.num_seconds_from_midnight()) {
-                task_history::remember(&mut preferences.datetime_history, recent(seconds), -1);
+        match request {
+            ScheduleRequest::Countdown { .. } => {
+                task_history::remember(&mut preferences.countdown_history, recent((target_at - started_at) / 1000), 0);
+            }
+            ScheduleRequest::Datetime { .. } => {
+                if let (Some(start), Some(target)) = (
+                    Local.timestamp_millis_opt(started_at).single(),
+                    Local.timestamp_millis_opt(target_at).single(),
+                ) {
+                    let days = (target.date_naive() - start.date_naive()).num_days();
+                    if let Some(seconds) = task_history::datetime_history_seconds(days, target.num_seconds_from_midnight()) {
+                        task_history::remember(&mut preferences.datetime_history, recent(seconds), -1);
+                    }
+                }
+            }
+            ScheduleRequest::RemoteImmediate => {
             }
         }
         if preferences.skip_warning != state.preferences.skip_warning
@@ -546,7 +553,7 @@ fn start_task(
             request, started_at, (action, force), sleep_recovery, skip_when_busy,
         ).map_err(|error| ("INVALID_ARGUMENT", error))?;
         reminders::log(app, &format!("task_started mode={} target_at={target_at} action={action:?} force={force}",
-            if matches!(request, ScheduleRequest::Countdown { .. }) { "countdown" } else { "datetime" }
+            request.mode()
         ));
         state.exit_pending = false;
     }
@@ -632,7 +639,7 @@ fn run_remote_control_command(
         return Ok(publish(app).task);
     }
     let schedule = match kind {
-        "immediate" => ScheduleRequest::Countdown { hours: 0, minutes: 0, seconds: 1 },
+        "immediate" => ScheduleRequest::RemoteImmediate,
         "countdown" => {
             let seconds = request["seconds"].as_i64().filter(|value| (1..=604_800).contains(value))
                 .ok_or("请输入 1 到 604800 秒。")?;

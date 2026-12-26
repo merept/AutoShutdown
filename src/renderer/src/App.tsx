@@ -380,7 +380,8 @@ export default function App({ remoteConnection }: { remoteConnection?: RemoteCon
   const running = activeTask?.status === 'running'
   const executing = activeTask?.status === 'executing'
   const taskActive = running || executing
-  const selectedMode = taskActive ? activeTask.task?.mode ?? mode : mode
+  const activeMode = taskActive ? activeTask.task?.mode : undefined
+  const selectedMode = activeMode === 'countdown' || activeMode === 'datetime' ? activeMode : mode
   const targetAt = activeTask?.task?.targetAt
   const collapsed = (preferenceDraft.sidebarMode ?? snapshot?.preferences.sidebarMode) === 'collapsed'
   const selectedTheme = preferenceDraft.appTheme ?? snapshot?.preferences.appTheme ?? 'system'

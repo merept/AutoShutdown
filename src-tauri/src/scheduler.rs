@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
     rename_all_fields = "camelCase"
 )]
 pub enum ScheduleRequest {
+    #[serde(skip)]
+    RemoteImmediate,
     Countdown {
         hours: i64,
         minutes: i64,
@@ -18,8 +20,17 @@ pub enum ScheduleRequest {
 }
 
 impl ScheduleRequest {
+    pub fn mode(self) -> &'static str {
+        match self {
+            Self::RemoteImmediate => "immediate",
+            Self::Countdown { .. } => "countdown",
+            Self::Datetime { .. } => "datetime",
+        }
+    }
+
     pub fn target(self, now: i64) -> Result<i64, String> {
         let target = match self {
+            Self::RemoteImmediate => now.checked_add(10_000),
             Self::Countdown {
                 hours,
                 minutes,
@@ -159,10 +170,7 @@ impl Scheduler {
             status: Status::Running,
             task: Some(Task {
                 id: format!("{}-{now}-{}", std::process::id(), self.sequence),
-                mode: match request {
-                    ScheduleRequest::Countdown { .. } => "countdown",
-                    ScheduleRequest::Datetime { .. } => "datetime",
-                },
+                mode: request.mode(),
                 started_at: now,
                 target_at,
                 action,

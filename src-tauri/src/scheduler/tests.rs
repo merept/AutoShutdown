@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn remote_immediate_has_a_ten_second_cancellation_window() {
+    let mut scheduler = Scheduler::default();
+    for cancel in [true, false] {
+        scheduler.start(
+            ScheduleRequest::RemoteImmediate,
+            1000,
+            (PowerAction::Shutdown, false),
+            SleepRecovery::default(),
+            false,
+        ).unwrap();
+
+        let task = scheduler.snapshot().task.unwrap();
+        assert_eq!(task.mode, "immediate");
+        assert_eq!(task.target_at, 11_000);
+        assert_eq!(scheduler.reminder(1000), Some(Reminder::Final));
+        assert!(!scheduler.tick(10_999));
+        if cancel {
+            scheduler.cancel().unwrap();
+        }
+        assert_eq!(scheduler.tick(11_000), !cancel);
+    }
+    assert!(serde_json::from_value::<ScheduleRequest>(serde_json::json!({"mode": "remoteimmediate"})).is_err());
+}
+
+
+#[test]
 fn validates_dates_and_countdowns() {
     let mut scheduler = Scheduler::default();
     assert!(scheduler
