@@ -9,9 +9,10 @@ import RemoteControlService from '@/windows/remote-control/RemoteControlService'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { isTauri } from '@tauri-apps/api/core'
 import { createTauriAPI } from '@/tauri'
+import { openInputContextMenu } from '@/utils/input-context-menu'
 import '@/styles/style.css'
 
-document.addEventListener('contextmenu', event => event.preventDefault(), { capture: true })
+document.addEventListener('contextmenu', openInputContextMenu, { capture: true })
 document.addEventListener('selectstart', event => {
   const target = event.target instanceof Element
     ? event.target

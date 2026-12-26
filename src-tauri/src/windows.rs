@@ -27,6 +27,44 @@ fn native_dialog(message: &str, kind: u32) -> i32 {
     unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), kind) }
 }
 
+pub fn read_clipboard_text() -> Result<Option<String>, String> {
+    use windows_sys::Win32::System::{
+        DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard},
+        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        Ole::CF_UNICODETEXT,
+    };
+
+    let format = u32::from(CF_UNICODETEXT);
+    if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
+        return Err("无法打开系统剪贴板。".into());
+    }
+
+    let result = (|| {
+        if unsafe { IsClipboardFormatAvailable(format) } == 0 {
+            return Ok(None);
+        }
+        let handle = unsafe { GetClipboardData(format) };
+        if handle.is_null() {
+            return Err("无法读取剪贴板文本。".into());
+        }
+        let size = unsafe { GlobalSize(handle) } / std::mem::size_of::<u16>();
+        let data = unsafe { GlobalLock(handle) }.cast::<u16>();
+        if data.is_null() {
+            return Err("无法读取剪贴板文本。".into());
+        }
+
+        // The clipboard owns the locked buffer until it is unlocked and closed.
+        let buffer = unsafe { std::slice::from_raw_parts(data, size) };
+        let length = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
+        let text = String::from_utf16_lossy(&buffer[..length]);
+        unsafe { GlobalUnlock(handle) };
+        Ok(Some(text))
+    })();
+
+    unsafe { CloseClipboard() };
+    result
+}
+
 pub fn show_startup_error(message: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR;
     native_dialog(message, MB_ICONERROR);

@@ -430,6 +430,14 @@ fn update_tray_icon(app: &AppHandle) {
 }
 
 #[tauri::command]
+fn read_clipboard_text(window: WebviewWindow) -> Result<Option<String>, String> {
+    if !matches!(window.label(), "main" | remote_window::LABEL) || !window.is_focused().unwrap_or(false) {
+        return Err("请在当前桌面窗口中粘贴。".into());
+    }
+    windows::read_clipboard_text()
+}
+
+#[tauri::command]
 fn set_remote_tray_connected(window: WebviewWindow, connected: bool) {
     if window.label() != "main" {
         return;
@@ -1348,6 +1356,7 @@ fn main() {
             remote_window::remote_server_settings,
             remote_window::set_remote_server_enabled,
             set_remote_tray_connected,
+            read_clipboard_text,
             remote_window::log_remote_event,
             remote_window::open_remote_deployment_guide,
             remote_window::remote_pairing_link,

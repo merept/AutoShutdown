@@ -149,7 +149,8 @@ body:has([data-popup-material='acrylic']) :is(
   .ant-select-dropdown,
   .ant-picker-dropdown .ant-picker-panel-container,
   .ant-popover .ant-popover-container,
-  .ant-tooltip .ant-tooltip-container
+  .ant-tooltip .ant-tooltip-container,
+  .input-context-menu
 ) {
   background: var(--acrylic-popup-background);
   backdrop-filter: blur(20px) saturate(135%);
@@ -233,4 +234,107 @@ body:has([data-popup-material='acrylic'])
   to {
     opacity: 0;
   }
+}
+
+.input-context-layer {
+  position: fixed;
+  z-index: 2147483647;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.input-context-layer::backdrop {
+  background: transparent;
+}
+
+.input-context-menu {
+  --input-menu-background: #fff;
+  --input-menu-text: #262626;
+  --input-menu-hover: #edf3fb;
+  position: fixed;
+  display: grid;
+  min-width: 132px;
+  outline: none;
+  padding: 4px;
+  border-radius: 8px;
+  color: var(--input-menu-text);
+  font-size: 13px;
+  transform-origin: top left;
+  animation: popup-exit 120ms ease-out reverse both;
+}
+
+.input-context-menu[data-closing='true'] {
+  animation: input-context-menu-exit 120ms ease-in both;
+}
+
+@keyframes input-context-menu-exit {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.98); }
+}
+
+body:has([data-popup-material='acrylic']) .input-context-menu {
+  --acrylic-popup-background: rgb(247 250 255 / 62%);
+  backdrop-filter: blur(16px) saturate(155%);
+}
+
+body:has([data-popup-material='acrylic'][data-app-theme='dark']) .input-context-menu {
+  --acrylic-popup-background: rgb(38 47 60 / 68%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .input-context-menu,
+  .input-context-menu[data-closing='true'] {
+    animation: none;
+  }
+}
+
+body:has([data-app-theme='dark']) .input-context-menu {
+  --input-menu-background: #262e39;
+  --input-menu-text: #e7edf5;
+  --input-menu-hover: #354355;
+}
+
+body:not(:has([data-popup-material='acrylic'])) .input-context-menu {
+  background: var(--input-menu-background);
+  box-shadow: 0 0 0 1px rgb(99 122 154 / 28%), 0 8px 24px rgb(10 24 44 / 20%);
+}
+
+.input-context-menu button {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 10px;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+  text-align: left;
+  cursor: default;
+}
+
+.input-context-menu button:not(:disabled):is(:hover, :focus-visible, [data-keyboard-active]) {
+  outline: none;
+  background: var(--acrylic-select-hover, var(--input-menu-hover));
+}
+
+.input-context-menu button:disabled {
+  color: color-mix(in srgb, currentColor 48%, transparent);
+}
+
+.input-context-menu-status {
+  max-width: 150px;
+  padding: 4px 8px;
 }
