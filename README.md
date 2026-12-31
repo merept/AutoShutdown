@@ -28,12 +28,25 @@
 
 ## CLI
 
-安装程序会将 `autoshutdown-cli` 加入 PATH。安装后新开一个 PowerShell 窗口，可用以下命令查看用法和版本。
+安装程序会将 `autoshutdown-cli` 加入 PATH。安装后新开一个 PowerShell 窗口，即可运行 CLI。下面的远控命令以当前源码为准，可先用 `--version` 和 `--help` 确认本机安装的版本及其支持的命令。
 
 ```powershell
 autoshutdown-cli --help
 autoshutdown-cli --version
+autoshutdown-cli schedule --help
+autoshutdown-cli remote --help
+autoshutdown-cli remote server set --help
+autoshutdown-cli remote controllers rename --help
 ```
+
+各级子命令都支持 `-h` 和 `--help`，包括 `remote pair approve` 等多级命令。查看帮助或版本无需启动桌面后台。
+
+| 命令 | 用途 |
+| --- | --- |
+| `schedule` | 创建本机电源任务。 |
+| `status` | 查询本机电源任务。 |
+| `cancel` | 取消本机电源任务。 |
+| `remote` | 管理本机远控设置、浏览器配对和授权。 |
 
 ### 创建任务
 
@@ -96,19 +109,107 @@ if ($status.ok -and $status.data.status -eq 'running') {
 }
 ```
 
-### 输出与退出码
+### 管理本机远控
 
-默认输出可读的文本。`--json` 将结果写入标准输出，包含 `ok`、`code`、`message`，成功时还包含 `data`。例如应用未运行时查询状态，会返回 `code: "APP_STOPPED"`，退出码为 `0`。
+`remote` 管理当前这台电脑的远控配置。配对后的浏览器可通过控制网页向这台电脑下发任务。CLI 和桌面设置使用同一份配置。执行 `remote` 下的操作时，桌面后台若未运行，会静默启动并驻留系统托盘。启用远控后，后台需要继续运行才能接收指令。
+
+| 命令 | 行为 |
+| --- | --- |
+| `remote status` | 分行显示本机远控开关、连接状态和服务端地址。 |
+| `remote enable` | 启用本机远控并尝试连接已配置的服务端。 |
+| `remote disable` | 关闭远控并断开连接，保留服务端地址和已有配对授权。 |
+| `remote server` | 显示已保存的服务端地址。 |
+| `remote server set <地址>` | 验证并保存服务端地址。地址发生变化时关闭远控，需要再次执行 `remote enable`。 |
+| `remote server clear` | 清除本机保存的地址并关闭远控。服务端上的配对授权仍保留。 |
+
+可填写裸域名、域名加端口，或完整的 HTTPS / WSS 地址，路径可以是服务根地址或 `/device`。省略协议时默认使用 WSS，例如 `remote.example.com:8443` 会转换为 `wss://remote.example.com:8443/device`。地址中不能带账号、查询参数或片段。CLI 会在连接验证通过后保存新地址，验证失败时保留之前的设置。正式安装版使用加密连接，本机开发预览可显式使用 `http://127.0.0.1:<端口>`。
+
+```powershell
+# 换成你自己的远控服务端域名
+autoshutdown-cli remote server set remote.example.com
+autoshutdown-cli remote server
+autoshutdown-cli remote enable
+autoshutdown-cli remote status
+```
+
+`remote enable` 返回成功表示开关已启用。连接可能仍在建立，用 `remote status` 确认显示 `连接：已连接` 后再开始配对。脚本可读取 `remote status --json` 的 `data.configured`、`data.enabled`、`data.connected` 和 `data.address`。
+
+### 配对浏览器
+
+配对前先确认本机远控已启用、连接已建立，并使用支持 CLI 配对的服务端版本。可按[自部署远程控制](#自部署远程控制)中的版本对应关系更新服务端。
+
+| 命令 | 行为 |
+| --- | --- |
+| `remote pair open` | 生成新的 8 位 PIN 和配对链接。PIN 有效期为 120 秒，生成新 PIN 会使旧 PIN 失效。 |
+| `remote pair pending` | 查询待确认请求，显示请求 ID、浏览器标识和剩余时间。 |
+| `remote pair approve <请求ID>` | 批准指定请求，授权对应浏览器控制本机。 |
+| `remote pair reject <请求ID>` | 拒绝指定请求。 |
+
+1. 运行 `autoshutdown-cli remote pair open`。在要授权的浏览器中打开返回的链接，或在远控网页手动输入 PIN。PIN 成功提交后即被使用。
+2. 运行 `autoshutdown-cli remote pair pending`，核对浏览器标识并复制对应的请求 ID。请求有效期为 60 秒。
+3. 运行 `autoshutdown-cli remote pair approve <请求ID>`，将占位符替换为实际 ID。需要拒绝时使用 `reject`。批准成功后，浏览器的设备列表会出现这台电脑。
+
+请求已过期或已处理时，CLI 会返回 `PAIR_REQUEST_NOT_FOUND`。需要重新配对时生成新 PIN。PIN 和配对链接可用于发起请求，请只分享给要授权的人。
+
+```powershell
+autoshutdown-cli remote pair open
+autoshutdown-cli remote pair pending --json
+$requestId = Read-Host '输入已核对的请求 ID'
+autoshutdown-cli remote pair approve $requestId
+```
+
+### 管理已授权浏览器
+
+| 命令 | 行为 |
+| --- | --- |
+| `remote controllers list` | 列出已授权的浏览器，包括浏览器 ID、标识和别名。 |
+| `remote controllers rename <浏览器ID> <别名>` | 修改指定浏览器的别名。别名最长 40 个字符，含空格时加引号，传入空字符串可清除别名。 |
+| `remote controllers revoke <浏览器ID>` | 撤销指定浏览器的控制权限。已经下发到本机的电源任务仍会继续执行。 |
+
+请从 `controllers list` 复制浏览器 ID。配对请求 ID 用于批准或拒绝，授权后的浏览器 ID 用于改名或撤销。
+
+```powershell
+autoshutdown-cli remote controllers list --json
+$browserId = Read-Host '输入已核对的浏览器 ID'
+autoshutdown-cli remote controllers rename $browserId '我的浏览器'
+# 确认需要撤销该浏览器的控制权限时再执行
+autoshutdown-cli remote controllers revoke $browserId
+```
+
+### 输出、退出码与脚本调用
+
+默认输出可读的文本，失败消息写入标准错误。各执行命令都支持在末尾添加 `--json`，将结果以 JSON 写入标准输出。结果包含 `ok`、`code`、`message`，成功时还包含 `data`。例如应用未运行时执行顶层 `status --json` 会返回 `APP_STOPPED`，退出码为 `0`。
+
+| 远控命令 | `data` 字段 |
+| --- | --- |
+| `remote status`、`enable`、`disable`、`server`、`server set`、`server clear` | `configured`、`enabled`、`connected`、`address`。 |
+| `remote pair open` | `pin`、`link`、`expiresInSeconds`。PIN 是字符串，可保留开头的 `0`。 |
+| `remote pair pending` | `requests` 数组，每项包含 `id`、`browser`、`remainingSeconds`。 |
+| `remote pair approve`、`remote pair reject` | `id`、`approved`。 |
+| `remote controllers list` | `controllers` 数组，每项包含 `id`、`label`、`alias`。 |
+| `remote controllers rename` | `id`、`alias`。 |
+| `remote controllers revoke` | `id`。 |
 
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 操作成功。 |
-| `1` | 操作失败，例如设备不支持所选动作。 |
+| `1` | 操作失败，例如设备不支持所选动作、服务端连接验证失败，或配对请求已过期。 |
 | `2` | 命令或参数无效。 |
 | `3` | 已有任务、找不到匹配的任务，或任务正在执行而无法取消。 |
-| `4` | 无法连接应用，或尚未收到任务结果的确认。收到 `RESULT_UNKNOWN` 时，先用 `status` 核对任务状态。 |
+| `4` | 无法连接应用，或尚未收到结果确认。收到 `RESULT_UNKNOWN` 时，先用对应的查询命令核对状态，再决定是否重试。 |
 
-PowerShell 中可通过 `$LASTEXITCODE` 读取退出码。
+PowerShell 中可通过 `$LASTEXITCODE` 读取退出码。脚本可根据 `ok` 和 `code` 处理结果。常见的远控错误有 `REMOTE_PROBE_FAILED`（地址验证失败）、`REMOTE_DISABLED`（本机远控未启用）、`REMOTE_OFFLINE`（本机未连接服务端）、`REMOTE_PAIRING_UNSUPPORTED`（服务端版本不支持 CLI 配对）和 `CONTROLLER_NOT_FOUND`（指定浏览器已不存在）。
+
+```powershell
+$remote = autoshutdown-cli remote status --json | ConvertFrom-Json
+$exitCode = $LASTEXITCODE
+if ($exitCode -ne 0 -or -not $remote.ok) {
+    throw $remote.message
+}
+if ($remote.data.connected) {
+    autoshutdown-cli remote controllers list --json
+}
+```
 
 ## 自部署远程控制
 
