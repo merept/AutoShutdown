@@ -15,7 +15,7 @@
   --task-warning-background: #fffbe6;
   --task-warning-border: #ffe58f;
   --divider: #e1e8ef;
-  --sidebar-divider: #dce4ed;
+  --sidebar-divider: #aab9ca;
   --menu-hover: #e1e9f3;
   --menu-selected: #dbe9fc;
   --menu-selected-text: #0958bd;
@@ -47,7 +47,7 @@
   --task-warning-background: #2b2111;
   --task-warning-border: #594214;
   --divider: #303b4a;
-  --sidebar-divider: #303b4a;
+  --sidebar-divider: #53647b;
   --menu-hover: #2b3748;
   --menu-selected: #203b5e;
   --menu-selected-text: #9ac8ff;
@@ -60,9 +60,13 @@
 }
 
 .app-shell[data-window-material='acrylic'] {
+  --sidebar-divider: #8494a9;
   --acrylic-chrome: color-mix(in srgb, var(--chrome-background) var(--surface-opacity), transparent);
   --acrylic-main: color-mix(in srgb, var(--main-background) var(--surface-opacity), transparent);
   background: var(--acrylic-chrome);
+}
+.app-shell[data-window-material='acrylic'][data-app-theme='dark'] {
+  --sidebar-divider: #71849e;
 }
 .app-shell[data-window-material='acrylic'] :is(.titlebar, .app-sidebar) {
   background: transparent;
