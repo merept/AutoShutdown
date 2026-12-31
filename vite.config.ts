@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { version } from './package.json' with { type: 'json' }
+import releaseHistory from './scripts/release-history'
 
 const root = fileURLToPath(new URL('./src/renderer', import.meta.url))
 
@@ -16,6 +18,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    releaseHistory(version),
     {
       name: 'autoshutdown-installer-assets',
       apply: 'build',

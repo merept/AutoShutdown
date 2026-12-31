@@ -8,6 +8,7 @@ export type SettingsOption<T> = {
 
 export type ReleaseNotesProps = {
   notes: string
+  scrollable?: boolean
 }
 
 export type SettingsPanelProps = {

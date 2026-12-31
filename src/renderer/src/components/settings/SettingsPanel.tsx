@@ -1,12 +1,24 @@
-import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select, Slider } from 'antd'
-import { useState } from 'react'
+import { Alert, Button, Checkbox, Input, Modal, Progress, Radio, Select, Slider, Timeline, theme } from 'antd'
+import { useState, type CSSProperties } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import type { AppTheme, CloseBehavior, WindowMaterial } from '../../../../shared/contracts'
 import { author, version } from '../../../../../package.json'
 import releaseNotes from '../../../../../RELEASE.md?raw'
+import releaseHistory from 'virtual:release-history'
 import ReleaseNotes from '@/components/settings/ReleaseNotes'
 import RemoteServerSetting from '@/components/settings/RemoteServerSetting'
 import type { SettingsPanelProps, RecoveryMinutesProps, SettingsOption } from '@/types/settings'
+
+const releaseGroups = new Map<string, typeof releaseHistory>()
+for (const release of releaseHistory) {
+  const major = release.version.split('.')[0]
+  const group = releaseGroups.get(major)
+  if (group) {
+    group.push(release)
+  } else {
+    releaseGroups.set(major, [release])
+  }
+}
 
 const themeOptions: SettingsOption<AppTheme>[] = [
   { value: 'system', label: '跟随系统' },
@@ -39,6 +51,8 @@ export default function SettingsPanel({
   onOpenLogs
 }: SettingsPanelProps) {
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
+  const [selectedRelease, setSelectedRelease] = useState<(typeof releaseHistory)[number] | null>(null)
+  const { token } = theme.useToken()
   const progress = updateControls?.progress
   const percent = progress?.stage === 'installing' ? 100 : progress?.percent ?? undefined
   return (
@@ -187,7 +201,10 @@ export default function SettingsPanel({
               检查更新
             </Button>
           )}
-          <Button size="small" onClick={() => setReleaseNotesOpen(true)}>查看更新日志</Button>
+          <Button size="small" onClick={() => {
+            setSelectedRelease(null)
+            setReleaseNotesOpen(true)
+          }}>查看更新日志</Button>
           {updateControls && (
             <Checkbox
               checked={preferences?.checkForUpdatesOnStartup ?? false}
@@ -222,12 +239,70 @@ export default function SettingsPanel({
       </div>
       <Modal
         className="release-notes-selectable"
-        title={`版本 ${version} 更新日志`}
+        title={selectedRelease ? '历史更新日志' : `版本 ${version} 更新日志`}
         open={releaseNotesOpen}
+        width={selectedRelease ? 720 : undefined}
         onCancel={() => setReleaseNotesOpen(false)}
-        footer={<Button type="primary" onClick={() => setReleaseNotesOpen(false)}>关闭</Button>}
+        footer={(
+          <div className="flex items-center justify-between gap-2">
+            {selectedRelease ? (
+              <Button onClick={() => setSelectedRelease(null)}>返回当前版本</Button>
+            ) : (
+              <Button onClick={() => setSelectedRelease(releaseHistory[0])}>查看历史更新</Button>
+            )}
+            <Button type="primary" onClick={() => setReleaseNotesOpen(false)}>关闭</Button>
+          </div>
+        )}
       >
-        {releaseNotes.trim() ? (
+        {selectedRelease ? (
+          <div className="grid h-[min(24rem,55vh)] grid-cols-[clamp(5rem,17vw,8rem)_minmax(0,1fr)] gap-3">
+            <nav
+              aria-label="历史版本"
+              className="overflow-y-auto overscroll-contain px-1"
+              style={{
+                '--release-history-accent': token.colorPrimary
+              } as CSSProperties}
+            >
+              {Array.from(releaseGroups, ([major, releases]) => (
+                <div key={major} role="group" aria-labelledby={`release-group-${major}`}>
+                  <h3 id={`release-group-${major}`} className="release-history-group-title">{major}.x</h3>
+                  <Timeline
+                    styles={{
+                      item: { minHeight: 34, paddingBottom: 0 },
+                      itemWrapper: { alignItems: 'center', columnGap: 8 },
+                      itemIcon: { marginBlockStart: 0 },
+                      itemContent: { marginTop: 0 }
+                    }}
+                    items={releases.map(release => ({
+                      key: release.version,
+                      color: 'blue',
+                      styles: release === selectedRelease ? { icon: { backgroundColor: token.colorPrimary } } : undefined,
+                      content: (
+                        <button
+                          type="button"
+                          className="release-history-version"
+                          aria-pressed={release === selectedRelease}
+                          onClick={() => setSelectedRelease(release)}
+                        >
+                          {release.version}
+                        </button>
+                      )
+                    }))}
+                  />
+                </div>
+              ))}
+            </nav>
+            <section
+              key={selectedRelease.version}
+              aria-labelledby="historical-release-title"
+              tabIndex={0}
+              className="overflow-y-auto overscroll-contain p-1"
+            >
+              <h3 id="historical-release-title" className="mb-2 font-semibold">版本 {selectedRelease.version}</h3>
+              <ReleaseNotes notes={selectedRelease.notes} scrollable={false} />
+            </section>
+          </div>
+        ) : releaseNotes.trim() ? (
           <ReleaseNotes notes={releaseNotes} />
         ) : <p>此版本暂无更新日志。</p>}
       </Modal>

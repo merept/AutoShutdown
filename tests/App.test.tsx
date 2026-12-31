@@ -231,6 +231,49 @@ it('可离线查看当前版本的更新日志', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog', { name: `版本 ${version} 更新日志` })).not.toBeInTheDocument())
 })
 
+it('可离线切换历史版本，且仅重置日志栏的滚动位置', async () => {
+  vi.mocked(api.updates!.check).mockResolvedValue({ ok: false, error: 'offline' })
+  const user = userEvent.setup()
+  render(<ConfigProvider theme={{ token: { motion: false } }}><App /></ConfigProvider>)
+  await user.click(await screen.findByRole('button', { name: '设置' }))
+  await user.click(screen.getByRole('button', { name: '查看更新日志' }))
+  await user.click(screen.getByRole('button', { name: '查看历史更新' }))
+
+  const dialog = within(screen.getByRole('dialog', { name: '历史更新日志' }))
+  const versions = dialog.getByRole('navigation', { name: '历史版本' })
+  expect(versions.style.getPropertyValue('--release-history-accent')).toBe('#1677ff')
+  expect(within(versions).getByRole('group', { name: '2.x' })).toBeInTheDocument()
+  const olderGroup = within(versions).getByRole('group', { name: '1.x' })
+  const first = within(versions).getByRole('button', { pressed: true })
+  const [olderVersion] = within(olderGroup).getAllByRole('button')
+  const initialNotes = dialog.getByRole('region', { name: `版本 ${first.textContent}` })
+  expect(first).toHaveAttribute('aria-pressed', 'true')
+  versions.scrollTop = 10
+  initialNotes.scrollTop = 20
+
+  await user.click(olderVersion)
+  expect(dialog.getByRole('navigation', { name: '历史版本' })).toBe(versions)
+  expect(versions.scrollTop).toBe(10)
+  expect(first).toHaveAttribute('aria-pressed', 'false')
+  expect(olderVersion).toHaveAttribute('aria-pressed', 'true')
+  expect(olderVersion).toHaveFocus()
+  expect(dialog.getByRole('region', { name: `版本 ${olderVersion.textContent}` }).scrollTop).toBe(0)
+  expect(api.updates!.check).not.toHaveBeenCalled()
+
+  await user.click(within(olderGroup).getByRole('button', { name: '1.1.0' }))
+  const legacyNotes = within(dialog.getByRole('region', { name: '版本 1.1.0' }))
+  const firstLegacyItem = legacyNotes.getAllByRole('listitem')[0]
+  expect(within(firstLegacyItem).getByRole('strong')).toHaveTextContent(/^新增$/)
+  expect(firstLegacyItem).toHaveTextContent(/^新增：倒计时/)
+
+  await user.click(within(olderGroup).getByRole('button', { name: '1.0.2' }))
+  const unlabelledNotes = within(dialog.getByRole('region', { name: '版本 1.0.2' }))
+  expect(unlabelledNotes.queryByRole('strong')).not.toBeInTheDocument()
+
+  await user.click(dialog.getByRole('button', { name: '返回当前版本' }))
+  expect(screen.getByRole('dialog', { name: `版本 ${version} 更新日志` })).toBeInTheDocument()
+})
+
 it('手动检查在弹窗显示更新说明，并按版本号请求安装', async () => {
   const notes = '• 修复窗口恢复问题\n• 优化更新检查'
   vi.mocked(api.updates.check).mockResolvedValueOnce({ ok: true, value: { version: '1.0.0', notes } })
