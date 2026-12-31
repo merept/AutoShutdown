@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use auto_shutdown::cli::{execute, parse, Invocation, Reply, HELP};
+use auto_shutdown::cli::{execute, parse, Invocation, Reply};
 
 mod path_registration;
 
@@ -16,8 +16,8 @@ fn main() -> ExitCode {
         };
     }
     let (reply, json) = match parse(&args) {
-        Ok(Invocation::Help) => {
-            println!("{HELP}");
+        Ok(Invocation::Help(text)) => {
+            println!("{text}");
             return ExitCode::SUCCESS;
         }
         Ok(Invocation::Version) => {

@@ -1,7 +1,10 @@
-use std::{fs, io::ErrorKind};
+use std::{collections::HashMap, fs, io::ErrorKind, sync::{Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, PhysicalPosition, Url, WebviewUrl, WebviewWindowBuilder};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tokio::sync::{oneshot, watch};
 
+use auto_shutdown::cli::{PairingAction, RemoteAction, Reply};
 use crate::{reminders, Desktop, WindowMaterial};
 
 pub const LABEL: &str = "remote-control";
@@ -63,7 +66,7 @@ pub fn normalize_remote_server_address(address: String) -> Result<String, String
     Ok(url.to_string())
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct RemoteServerSettings {
     pub address: String,
     pub enabled: bool,
@@ -103,6 +106,190 @@ impl RemoteServerSettings {
 
 pub fn read_settings(desktop: &Desktop) -> Result<RemoteServerSettings, String> {
     RemoteServerSettings::read(&desktop.preferences_path)
+}
+
+#[derive(Default)]
+pub struct CliRemoteRequests {
+    ready: watch::Sender<bool>,
+    next_id: AtomicU64,
+    pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
+}
+
+#[tauri::command]
+pub fn remote_cli_ready(window: WebviewWindow) {
+    if window.label() == "main" {
+        window.state::<CliRemoteRequests>().ready.send_replace(true);
+    }
+}
+
+#[tauri::command]
+pub fn finish_remote_cli_request(window: WebviewWindow, id: u64, result: Reply) {
+    if window.label() != "main" {
+        return;
+    }
+    let requests = window.state::<CliRemoteRequests>();
+    let reply = requests.pending.lock().unwrap().remove(&id);
+    if let Some(reply) = reply {
+        let _ = reply.send(result);
+    }
+}
+
+async fn ask_remote_service(app: &AppHandle, request: Value, deadline: Instant) -> Reply {
+    let requests = app.state::<CliRemoteRequests>();
+    let probe_deadline = tokio::time::Instant::from_std(deadline - Duration::from_millis(250));
+    let mut ready = requests.ready.subscribe();
+    if !matches!(tokio::time::timeout_at(probe_deadline, ready.wait_for(|ready| *ready)).await, Ok(Ok(_))) {
+        return Reply::error("APP_UNAVAILABLE", "桌面端的远控服务尚未就绪，请稍后重试。");
+    }
+    let id = requests.next_id.fetch_add(1, Ordering::Relaxed);
+    let (reply, result) = oneshot::channel();
+    requests.pending.lock().unwrap().insert(id, reply);
+    let timeout_ms = probe_deadline.saturating_duration_since(tokio::time::Instant::now()).as_millis();
+    let response = match app.emit_to("main", "remote-cli-request", json!({"id": id, "request": request, "timeoutMs": timeout_ms})) {
+        Ok(()) => match tokio::time::timeout_at(probe_deadline, result).await {
+            Ok(Ok(reply)) => reply,
+            _ => Reply::error("RESULT_UNKNOWN", "未收到远控请求的确认，请先查询当前状态。"),
+        },
+        Err(error) => Reply::error("APP_UNAVAILABLE", format!("无法向桌面端发送远控请求：{error}")),
+    };
+    requests.pending.lock().unwrap().remove(&id);
+    response
+}
+
+pub async fn run_cli(app: &AppHandle, action: RemoteAction, deadline: Instant) -> Reply {
+    if let RemoteAction::Pairing { request } = action {
+        return run_cli_pairing(app, request, deadline).await;
+    }
+    let next_address = match &action {
+        RemoteAction::SetServer { address } => {
+            let address = match normalize_remote_server_address(address.clone()) {
+                Ok(value) if !value.is_empty() => value,
+                Ok(_) => return Reply::error("INVALID_ARGUMENT", "请指定远控服务端地址。"),
+                Err(error) => return Reply::error("INVALID_ARGUMENT", error),
+            };
+            let reply = ask_remote_service(app, json!({"type": "probe", "address": address}), deadline).await;
+            if !reply.ok {
+                return reply;
+            }
+            Some(address)
+        }
+        RemoteAction::ClearServer => Some(String::new()),
+        _ => None,
+    };
+
+    let desktop = app.state::<Desktop>();
+    let mut state = desktop.state.lock().unwrap();
+    if Instant::now() >= deadline {
+        return Reply::error("RESULT_UNKNOWN", "远控命令已超时，请用 remote status 核对设置。");
+    }
+    let mut settings = match read_settings(&desktop) {
+        Ok(settings) => settings,
+        Err(error) => return Reply::error("REMOTE_SETTINGS_ERROR", error),
+    };
+    let previous_enabled = settings.enabled;
+    let address_changed = next_address.as_ref().is_some_and(|address| *address != settings.address);
+    match action {
+        RemoteAction::Enable if settings.address.is_empty() => {
+            return Reply::error("REMOTE_NOT_CONFIGURED", "请先用 remote server set 配置远控服务端地址。");
+        }
+        RemoteAction::Enable => settings.enabled = true,
+        RemoteAction::Disable => settings.enabled = false,
+        RemoteAction::SetServer { .. } | RemoteAction::ClearServer if address_changed => {
+            settings.address = next_address.expect("validated server address");
+            settings.enabled = false;
+        }
+        _ => {}
+    }
+    if address_changed || previous_enabled != settings.enabled {
+        if let Err(error) = settings.save(&desktop.preferences_path) {
+            return Reply::error("REMOTE_SETTINGS_ERROR", error);
+        }
+        state.remote_connected = false;
+        let _ = app.emit("remote-cli-settings", &settings);
+    }
+    let configured = !settings.address.is_empty();
+    let connected = settings.enabled && state.remote_connected;
+    let message = match action {
+        RemoteAction::Status => format!("本机远控：{}\n连接：{}\n服务端：{}",
+            if settings.enabled { "已启用" } else { "已关闭" },
+            if connected { "已连接" } else { "未连接" },
+            if configured { &settings.address } else { "未配置" }),
+        RemoteAction::Enable => "本机远控已启用，可用 remote status 查看连接状态。".into(),
+        RemoteAction::Disable => "本机远控已关闭。".into(),
+        RemoteAction::Server if !configured => "未配置远控服务端地址。".into(),
+        RemoteAction::Server => settings.address.clone(),
+        RemoteAction::SetServer { .. } if address_changed => format!("已保存 {}，本机远控已关闭。", settings.address),
+        RemoteAction::SetServer { .. } => format!("远控服务端地址已确认：{}。", settings.address),
+        RemoteAction::ClearServer => "已清除远控服务端地址，本机远控已关闭。".into(),
+        RemoteAction::Pairing { .. } => unreachable!("pairing was dispatched separately"),
+    };
+    Reply::success("REMOTE_STATUS", message, json!({
+        "configured": configured, "enabled": settings.enabled, "connected": connected,
+        "address": settings.address,
+    }))
+}
+
+async fn run_cli_pairing(app: &AppHandle, action: PairingAction, deadline: Instant) -> Reply {
+    let settings = {
+        let desktop = app.state::<Desktop>();
+        let _state = desktop.state.lock().unwrap();
+        match read_settings(&desktop) {
+            Ok(settings) if settings.enabled => settings,
+            Ok(_) => return Reply::error("REMOTE_DISABLED", "请先使用 remote enable 启用本机远控。"),
+            Err(error) => return Reply::error("REMOTE_SETTINGS_ERROR", error),
+        }
+    };
+    let reply = ask_remote_service(app, json!({"type": "pairing", "address": settings.address, "action": &action}), deadline).await;
+    if !reply.ok {
+        return reply;
+    }
+    let Some(mut data) = reply.data else {
+        return Reply::error("RESULT_UNKNOWN", "服务端未返回完整的配对结果。");
+    };
+    let message = match action {
+        PairingAction::Open => {
+            let Some(pin) = data["pin"].as_str() else {
+                return Reply::error("RESULT_UNKNOWN", "服务端未返回配对 PIN。");
+            };
+            let link = match pairing_link(&settings.address, pin) {
+                Ok(link) => link.to_string(),
+                Err(error) => return Reply::error("RESULT_UNKNOWN", error),
+            };
+            let message = format!("配对 PIN：{pin}\n配对链接：{link}\n有效期：{} 秒", data["expiresInSeconds"]);
+            data["link"] = json!(link);
+            message
+        }
+        PairingAction::Pending => {
+            let Some(requests) = data["requests"].as_array() else {
+                return Reply::error("RESULT_UNKNOWN", "服务端未返回配对请求列表。");
+            };
+            if requests.is_empty() {
+                "没有待确认的配对请求。".into()
+            } else {
+                requests.iter().map(|request| format!("{}  浏览器 {}  剩余 {} 秒",
+                    request["id"].as_str().unwrap_or_default(), request["browser"].as_str().unwrap_or_default(),
+                    request["remainingSeconds"])).collect::<Vec<_>>().join("\n")
+            }
+        }
+        PairingAction::List => {
+            let Some(controllers) = data["controllers"].as_array() else {
+                return Reply::error("RESULT_UNKNOWN", "服务端未返回已授权浏览器列表。");
+            };
+            if controllers.is_empty() {
+                "没有已授权的浏览器。".into()
+            } else {
+                controllers.iter().map(|controller| format!("{}  浏览器 {}  {}",
+                    controller["id"].as_str().unwrap_or_default(), controller["label"].as_str().unwrap_or_default(),
+                    controller["alias"].as_str().filter(|alias| !alias.is_empty()).unwrap_or("未设置别名")))
+                    .collect::<Vec<_>>().join("\n")
+            }
+        }
+        PairingAction::Approve { .. } => "已批准配对请求。".into(),
+        PairingAction::Reject { .. } => "已拒绝配对请求。".into(),
+        PairingAction::Rename { .. } => "已更新浏览器别名。".into(),
+        PairingAction::Revoke { .. } => "已撤销浏览器的控制权限。".into(),
+    };
+    Reply::success("REMOTE_PAIRING", message, data)
 }
 
 fn pairing_link(address: &str, pin: &str) -> Result<Url, String> {

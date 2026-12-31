@@ -5,6 +5,8 @@ import type { AppSnapshot } from '../../../../shared/contracts'
 import type { RemoteConnectionStatus } from '@/types/layout'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState, Send, Identity, RemoteCommandResult } from '@/types/remote-control'
+import { checkRemoteConnection } from './remote-server-probe'
+import { createCliPairing, finishCliRequest, type CliRequestEvent } from './remote-cli-pairing'
 
 function logRemoteEvent(event: string) {
   void invoke('log_remote_event', { event }).catch(() => {})
@@ -24,6 +26,7 @@ export default function RemoteControlService({ children }: {
   const [error, setError] = useState('')
   const send = useRef<Send | null>(null)
   const commands = useRef(new Map<string, Promise<RemoteCommandResult>>())
+  const [cliPairing] = useState(createCliPairing)
   const configured = Boolean(address)
   const connected = configured && enabled && online
 
@@ -97,6 +100,7 @@ export default function RemoteControlService({ children }: {
             setError('')
             refresh()
             send.current?.({ type: 'pair.list' })
+            cliPairing.connect(address, message.pairCli === true, payload => send.current?.(payload))
             break
           case 'snapshot.request':
             refresh(message.id)
@@ -105,10 +109,24 @@ export default function RemoteControlService({ children }: {
             logRemoteEvent('pair_code_opened')
             setPin(message.pin)
             break
+          case 'pair.pin-cleared':
+            setPin('')
+            break
           case 'pair.request':
             logRemoteEvent('pair_requested')
             setPin('')
             setRequests(previous => [...previous, { id: message.id, browser: message.browser }])
+            break
+          case 'pair.resolved':
+            setRequests(previous => previous.filter(item => item.id !== message.id))
+            break
+          case 'pair.result':
+            cliPairing.finish(message.requestId, {
+              ok: message.ok === true,
+              code: message.code ?? 'REMOTE_PAIRING',
+              message: message.message ?? '',
+              data: message.data
+            })
             break
           case 'pair.controllers':
             setControllers(message.controllers)
@@ -143,6 +161,7 @@ export default function RemoteControlService({ children }: {
           reportedDisconnect = true
         }
         ready = false
+        cliPairing.disconnect()
         setOnline(false)
         setPin('')
         setRequests([])
@@ -176,12 +195,13 @@ export default function RemoteControlService({ children }: {
     return () => {
       stopped = true
       ready = false
+      cliPairing.disconnect()
       send.current = null
       clearTimeout(retry)
       socket?.close()
       unlisten?.()
     }
-  }, [address, enabled])
+  }, [address, enabled, cliPairing])
 
   function toggle(next: boolean) {
     setOnline(false)
@@ -220,6 +240,14 @@ export default function RemoteControlService({ children }: {
   }
 
   const channel = useRef<BroadcastChannel | null>(null)
+  const applyCliSettings = useEffectEvent((settings: { address: string; enabled: boolean }) => {
+    if (address === settings.address && enabled === settings.enabled && !pendingToggle.current) return
+    pendingToggle.current = null
+    setSavingToggle(false)
+    commands.current.clear()
+    setAddress(settings.address)
+    toggle(settings.enabled)
+  })
   const handleAction = useEffectEvent((message: RemoteControlAction) => {
     switch (message.type) {
       case 'get':
@@ -263,6 +291,32 @@ export default function RemoteControlService({ children }: {
     const connection = new BroadcastChannel(remoteControlChannel)
     let active = true
     let addressChanged = false
+    const settingsEvents = listen<{ address: string; enabled: boolean }>('remote-cli-settings', ({ payload }) => {
+      if (!active) return
+      addressChanged = true
+      applyCliSettings(payload)
+    }).catch(() => undefined)
+    const cliEvents = listen<CliRequestEvent>('remote-cli-request', async ({ payload }) => {
+      if (!active) return
+      const { id, request, timeoutMs } = payload
+      if (request.type === 'pairing') {
+        cliPairing.enqueue(id, request, timeoutMs)
+        return
+      }
+      try {
+        await checkRemoteConnection(request.address, Math.min(3500, Math.max(0, timeoutMs - 150)))
+        await finishCliRequest(id, { ok: true, code: 'REMOTE_PROBE_OK', message: '' })
+      } catch (failure) {
+        await finishCliRequest(id, {
+          ok: false, code: 'REMOTE_PROBE_FAILED', message: failure instanceof Error ? failure.message : String(failure)
+        })
+      }
+    }).catch(() => undefined)
+    void cliEvents.then(unlisten => {
+      if (active && unlisten) {
+        return invoke('remote_cli_ready').catch(() => {})
+      }
+    })
     channel.current = connection
     connection.onmessage = ({ data }: MessageEvent<RemoteControlMessage>) => {
       if (data.type !== 'state') {
@@ -285,8 +339,10 @@ export default function RemoteControlService({ children }: {
       pendingToggle.current = null
       channel.current = null
       connection.close()
+      void settingsEvents.then(unlisten => unlisten?.())
+      void cliEvents.then(unlisten => unlisten?.())
     }
-  }, [])
+  }, [cliPairing])
 
   useEffect(() => {
     channel.current?.postMessage({

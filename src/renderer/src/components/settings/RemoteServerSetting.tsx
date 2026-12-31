@@ -1,45 +1,12 @@
 import { Input } from 'antd'
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import type { RemoteControlMessage } from '@/types/remote-control'
+import { checkRemoteConnection } from '@/windows/remote-control/remote-server-probe'
 
 const deploymentGuide = 'https://github.com/merept/AutoShutdown/blob/master/README.md#自部署远程控制'
-
-function checkConnection(address: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(address)
-
-    function finish(error?: string) {
-      clearTimeout(timeout)
-      socket.onopen = null
-      socket.onmessage = null
-      socket.onerror = null
-      socket.onclose = null
-      socket.close()
-      if (error) {
-        reject(new Error(error))
-      } else {
-        resolve()
-      }
-    }
-
-    const unavailable = '无法连接远控服务，请检查地址、证书和反向代理设置。'
-    const timeout = setTimeout(() => finish('远控服务连接超时，请检查地址和网络。'), 5000)
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'probe', version: 1 }))
-    socket.onerror = () => finish(unavailable)
-    socket.onclose = () => finish(unavailable)
-
-    socket.onmessage = event => {
-      try {
-        const response = JSON.parse(event.data)
-        finish(response?.type === 'probe.ready' && response.version === 1 ? undefined : '此地址未提供兼容的远控服务。')
-      } catch {
-        finish('此地址未提供兼容的远控服务。')
-      }
-    }
-  })
-}
 
 export default function RemoteServerSetting() {
   const [saved, setSaved] = useState<string>()
@@ -48,11 +15,21 @@ export default function RemoteServerSetting() {
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean; visible: boolean }>({
     text: '', visible: false
   })
+  const applyCliAddress = useEffectEvent((address: string) => {
+    setDraft(current => saved === undefined || current === saved ? address : current)
+    setSaved(address)
+  })
 
   useEffect(() => {
     let active = true
+    let changed = false
+    const subscription = listen<{ address: string }>('remote-cli-settings', ({ payload }) => {
+      if (!active) return
+      changed = true
+      applyCliAddress(payload.address)
+    }).catch(() => undefined)
     void invoke<string>('remote_server_address').then(address => {
-      if (active) {
+      if (active && !changed) {
         setSaved(address)
         setDraft(address)
       }
@@ -61,6 +38,7 @@ export default function RemoteServerSetting() {
     })
     return () => {
       active = false
+      void subscription.then(unlisten => unlisten?.())
     }
   }, [])
 
@@ -71,7 +49,7 @@ export default function RemoteServerSetting() {
     try {
       const address = await invoke<string>('normalize_remote_server_address', { address: draft })
       if (address) {
-        await checkConnection(address)
+        await checkRemoteConnection(address)
       }
       const value = await invoke<string>('remote_server_address', { address })
       setDraft(value)

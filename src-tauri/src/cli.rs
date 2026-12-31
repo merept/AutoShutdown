@@ -5,19 +5,14 @@ use serde_json::{json, Value};
 
 use crate::scheduler::{PowerAction, ScheduleRequest};
 
+mod help;
 mod pipe;
+pub use help::HELP;
 pub use pipe::{endpoint, serve};
-
-pub const HELP: &str = "AutoShutdown CLI
-  autoshutdown-cli schedule <shutdown|restart|sleep|hibernate> (--in <1h30m> | --at <日期时间或当天时间>)
-      [--force --yes] [--skip-when-fullscreen] [--notify] [--json]
-  autoshutdown-cli status [--json]
-  autoshutdown-cli cancel [--id <任务ID>] [--notify] [--json]
-  autoshutdown-cli --help | --version";
 
 #[derive(Debug)]
 pub enum Invocation {
-    Help,
+    Help(&'static str),
     Version,
     Run { operation: Operation, json: bool, notify: bool },
 }
@@ -28,6 +23,31 @@ pub enum Operation {
     Schedule { request: ScheduleRequest, action: PowerAction, force: bool, skip_when_busy: bool },
     Status,
     Cancel { id: Option<String> },
+    Remote { action: RemoteAction },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RemoteAction {
+    Status,
+    Enable,
+    Disable,
+    Server,
+    SetServer { address: String },
+    ClearServer,
+    Pairing { request: PairingAction },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum PairingAction {
+    Open,
+    Pending,
+    Approve { id: String },
+    Reject { id: String },
+    List,
+    Rename { id: String, alias: String },
+    Revoke { id: String },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -71,19 +91,76 @@ where
     S: AsRef<str>,
 {
     let mut args = args.into_iter();
-    let Some(command) = args.next() else { return Ok(Invocation::Help) };
+    let Some(command) = args.next() else { return Ok(Invocation::Help(HELP)) };
     let command = command.as_ref();
-    let action = match command {
-        "--help" | "-h" | "help" => return Ok(Invocation::Help),
+    if command == "remote" {
+        let args = args.map(|arg| arg.as_ref().to_owned()).collect::<Vec<_>>();
+        let (args, json) = match args.last() {
+            Some(flag) if flag == "--json" => (&args[..args.len() - 1], true),
+            _ => (args.as_slice(), false),
+        };
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let action = match args.as_slice() {
+            [] | ["--help" | "-h" | "help"] => return Ok(Invocation::Help(help::REMOTE)),
+            ["status", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_STATUS)),
+            ["enable", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_ENABLE)),
+            ["disable", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_DISABLE)),
+            ["server", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_SERVER)),
+            ["server", "set", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_SERVER_SET)),
+            ["server", "clear", "--help" | "-h"] => return Ok(Invocation::Help(help::REMOTE_SERVER_CLEAR)),
+            ["pair"] | ["pair", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR)),
+            ["controllers"] | ["controllers", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS)),
+            ["pair", "open", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_OPEN)),
+            ["pair", "pending", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_PENDING)),
+            ["pair", "approve", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_APPROVE)),
+            ["pair", "reject", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_REJECT)),
+            ["controllers", "list", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS_LIST)),
+            ["controllers", "rename", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS_RENAME)),
+            ["controllers", "revoke", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS_REVOKE)),
+            ["pair", "open"] => RemoteAction::Pairing { request: PairingAction::Open },
+            ["pair", "pending"] => RemoteAction::Pairing { request: PairingAction::Pending },
+            ["pair", "approve", id] if valid_pairing_id(id) => {
+                RemoteAction::Pairing { request: PairingAction::Approve { id: (*id).into() } }
+            }
+            ["pair", "reject", id] if valid_pairing_id(id) => {
+                RemoteAction::Pairing { request: PairingAction::Reject { id: (*id).into() } }
+            }
+            ["controllers", "list"] => RemoteAction::Pairing { request: PairingAction::List },
+            ["controllers", "rename", id, alias] if valid_pairing_id(id) => {
+                let alias = alias.trim();
+                if alias.encode_utf16().count() > 40 {
+                    return Err("浏览器别名不能超过 40 个字符。".into());
+                }
+                RemoteAction::Pairing { request: PairingAction::Rename { id: (*id).into(), alias: alias.into() } }
+            }
+            ["controllers", "revoke", id] if valid_pairing_id(id) => {
+                RemoteAction::Pairing { request: PairingAction::Revoke { id: (*id).into() } }
+            }
+            ["status"] => RemoteAction::Status,
+            ["enable"] => RemoteAction::Enable,
+            ["disable"] => RemoteAction::Disable,
+            ["server"] => RemoteAction::Server,
+            ["server", "clear"] => RemoteAction::ClearServer,
+            ["server", "set", address] if !address.trim().is_empty() && !address.starts_with('-') => {
+                RemoteAction::SetServer { address: (*address).into() }
+            }
+            _ => return Err("远控命令或参数无效，请查看 remote --help。".into()),
+        };
+        return Ok(Invocation::Run { operation: Operation::Remote { action }, json, notify: false });
+    }
+    let (action, command_help) = match command {
+        "--help" | "-h" | "help" => return Ok(Invocation::Help(HELP)),
         "--version" | "-V" => return Ok(Invocation::Version),
-        "status" | "cancel" => None,
-        "schedule" => Some(match args.next().as_ref().map(AsRef::as_ref) {
+        "status" => (None, help::STATUS),
+        "cancel" => (None, help::CANCEL),
+        "schedule" => (Some(match args.next().as_ref().map(AsRef::as_ref) {
+            Some("--help" | "-h") => return Ok(Invocation::Help(help::SCHEDULE)),
             Some("shutdown") => PowerAction::Shutdown,
             Some("restart") => PowerAction::Restart,
             Some("sleep") => PowerAction::Sleep,
             Some("hibernate") => PowerAction::Hibernate,
             _ => return Err("请指定 shutdown、restart、sleep 或 hibernate。".into()),
-        }),
+        }), help::SCHEDULE),
         _ => return Err(format!("未知命令：{command}")),
     };
     let mut json = false;
@@ -95,7 +172,7 @@ where
     let mut id = None;
     while let Some(flag) = args.next() {
         match flag.as_ref() {
-            "--help" | "-h" => return Ok(Invocation::Help),
+            "--help" | "-h" => return Ok(Invocation::Help(command_help)),
             "--json" if !json => json = true,
             "--notify" if !notify && command != "status" => notify = true,
             "--force" if action.is_some() && !force => force = true,
@@ -130,6 +207,13 @@ where
         Operation::Cancel { id }
     };
     Ok(Invocation::Run { operation, json, notify })
+}
+
+fn valid_pairing_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(index, value)| match index {
+        8 | 13 | 18 | 23 => value == b'-',
+        _ => value.is_ascii_digit() || (b'a'..=b'f').contains(&value),
+    })
 }
 
 fn duration(value: &str) -> Result<ScheduleRequest, String> {
@@ -207,7 +291,7 @@ pub fn inactive_reply(operation: &Operation) -> Option<Reply> {
     match operation {
         Operation::Status => Some(Reply::success("APP_STOPPED", "AutoShutdown 未运行。", json!({"status":"stopped","task":null}))),
         Operation::Cancel { .. } => Some(Reply::error("TASK_NOT_FOUND", "AutoShutdown 未运行，没有可取消的任务。")),
-        Operation::Schedule { .. } => None,
+        Operation::Remote { .. } | Operation::Schedule { .. } => None,
     }
 }
 

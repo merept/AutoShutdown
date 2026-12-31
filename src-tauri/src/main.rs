@@ -730,6 +730,7 @@ fn run_cli(app: &AppHandle, request: cli::Request) -> cli::Reply {
                 Err((code, message)) => Reply::error(code, message),
             }
         }
+        Operation::Remote { .. } => unreachable!("remote commands are dispatched asynchronously"),
     };
     let _ = app.state::<Desktop>().tray_feedback.set_text(&reply.message);
     reminders::log(app, &format!("cli_result code={}", reply.code));
@@ -770,7 +771,7 @@ fn run_shortcut(mut args: Vec<String>) -> u8 {
             dialog |= status;
             cli::execute(operation, !dialog)
         }
-        Ok(cli::Invocation::Help) => cli::Reply::error("INVALID_ARGUMENT", cli::HELP),
+        Ok(cli::Invocation::Help(text)) => cli::Reply::error("INVALID_ARGUMENT", text),
         Ok(cli::Invocation::Version) => {
             dialog = true;
             cli::Reply::success("VERSION", env!("CARGO_PKG_VERSION"), serde_json::Value::Null)
@@ -1195,8 +1196,8 @@ fn main() {
         }
     };
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if !reminders::focus(app) {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == "--tray") && !reminders::focus(app) {
                 show_window(app);
             }
             reminders::log(app, "second_instance_forwarded");
@@ -1267,6 +1268,7 @@ fn main() {
             let active_tray_icon = with_tray_badge(icon, false);
             let connected_tray_icon = with_tray_badge(icon, true);
             let active_connected_tray_icon = with_tray_badge(&active_tray_icon, true);
+            app.manage(remote_window::CliRemoteRequests::default());
             app.manage(Desktop {
                 state: Mutex::new(State {
                     preferences,
@@ -1325,11 +1327,17 @@ fn main() {
             cli::serve(endpoint, move |request, deadline| {
                 let (reply, result) = tokio::sync::oneshot::channel();
                 let app = cli_handle.clone();
-                let _ = cli_handle.run_on_main_thread(move || {
-                    if std::time::Instant::now() < deadline && !reply.is_closed() {
-                        let _ = reply.send(run_cli(&app, request));
-                    }
-                });
+                if let cli::Operation::Remote { action } = request.operation {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = reply.send(remote_window::run_cli(&app, action, deadline).await);
+                    });
+                } else {
+                    let _ = cli_handle.run_on_main_thread(move || {
+                        if std::time::Instant::now() < deadline && !reply.is_closed() {
+                            let _ = reply.send(run_cli(&app, request));
+                        }
+                    });
+                }
                 result
             })?;
 
@@ -1355,6 +1363,8 @@ fn main() {
             remote_window::remote_server_address,
             remote_window::remote_server_settings,
             remote_window::set_remote_server_enabled,
+            remote_window::finish_remote_cli_request,
+            remote_window::remote_cli_ready,
             set_remote_tray_connected,
             read_clipboard_text,
             remote_window::log_remote_event,

@@ -1,6 +1,6 @@
 use std::{
-    io, mem::size_of, os::windows::{io::FromRawHandle, process::CommandExt}, path::Path,
-    process::Command, ptr::null_mut, sync::mpsc, thread, time::{Duration, Instant},
+    io, mem::size_of, os::windows::{ffi::OsStrExt, io::{FromRawHandle, OwnedHandle}}, path::Path,
+    ptr::{null, null_mut}, sync::mpsc, thread, time::{Duration, Instant},
 };
 use serde::{de::DeserializeOwned, Serialize};
 use tokio::{
@@ -16,7 +16,7 @@ use windows_sys::Win32::{
         GetTokenInformation, TokenLogonSid, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_GROUPS, TOKEN_QUERY,
     },
     Storage::FileSystem::{SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT},
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    System::Threading::{CREATE_NO_WINDOW, CreateProcessW, GetCurrentProcess, OpenProcessToken, PROCESS_INFORMATION, STARTUPINFOW},
 };
 use super::{inactive_reply, Reply, Request};
 
@@ -26,6 +26,26 @@ const START_TIMEOUT: Duration = Duration::from_secs(8);
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain([0]).collect()
+}
+
+fn start_background_desktop(desktop: &Path) -> io::Result<()> {
+    let executable = desktop.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let mut command = wide("AutoShutdown --tray");
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut process = PROCESS_INFORMATION::default();
+    // The tray process outlives the CLI and must not inherit the caller's pipe handles.
+    let started = unsafe {
+        CreateProcessW(executable.as_ptr(), command.as_mut_ptr(), null(), null(), 0,
+            CREATE_NO_WINDOW, null(), null(), &startup, &mut process)
+    };
+    if started == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    unsafe {
+        let _process = OwnedHandle::from_raw_handle(process.hProcess);
+        let _thread = OwnedHandle::from_raw_handle(process.hThread);
+    }
+    Ok(())
 }
 
 fn logon_sid() -> io::Result<String> {
@@ -173,7 +193,7 @@ pub fn call(endpoint: &str, desktop: &Path, request: Request) -> io::Result<Repl
                         if let Some(reply) = inactive_reply(&request.operation) {
                             return Ok(reply);
                         }
-                        Command::new(desktop).arg("--tray").creation_flags(0x08000000).spawn()?;
+                        start_background_desktop(desktop)?;
                         launched = true;
                     }
                     if Instant::now() >= deadline {
@@ -187,6 +207,7 @@ pub fn call(endpoint: &str, desktop: &Path, request: Request) -> io::Result<Repl
             sleep(Duration::from_millis(60)).await;
         };
 
+        let remote = matches!(request.operation, super::Operation::Remote { .. });
         let response = timeout(REQUEST_TIMEOUT + Duration::from_secs(1), async {
             write_frame(&mut stream, &request).await?;
             let reply = read_frame(&mut stream).await?;
@@ -195,6 +216,7 @@ pub fn call(endpoint: &str, desktop: &Path, request: Request) -> io::Result<Repl
         }).await;
         Ok(match response {
             Ok(Ok(reply)) => reply,
+            _ if remote => Reply::error("RESULT_UNKNOWN", "未收到桌面端的确认，请先用 remote status 核对远控设置。"),
             _ => Reply::error("RESULT_UNKNOWN", "未收到调度器的确认，请先用 status 核对任务状态。"),
         })
     })
