@@ -8,6 +8,9 @@ import RemoteControlService from '../src/renderer/src/windows/remote-control/Rem
 import RemoteControlPanel from '../src/renderer/src/windows/remote-control/RemoteControlPanel'
 import RemoteServerSetting from '../src/renderer/src/components/settings/RemoteServerSetting'
 import TitleBar from '../src/renderer/src/components/layout/TitleBar'
+import { openInputContextMenu } from '../src/renderer/src/utils/input-context-menu'
+import { remoteControlChannel } from '../src/renderer/src/windows/remote-control/remote-control-channel'
+import type { RemoteControlMessage } from '../src/renderer/src/types/remote-control'
 
 const address = 'wss://remote.example.test/device'
 const pairingLink = 'https://remote.example.test/?pin=12345678'
@@ -38,6 +41,46 @@ vi.mock('@tauri-apps/api/core', async importOriginal => ({
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {})
 }))
+
+it('使用别名输入框的右键菜单后可以继续编辑，点击外部仍可取消', async () => {
+  vi.stubGlobal('shutdownApp', {
+    getSnapshot: vi.fn(async () => ({ ok: false })),
+    onSnapshot: vi.fn(() => () => {})
+  })
+  const channel = new BroadcastChannel(remoteControlChannel)
+  const execCommand = vi.fn(() => true)
+  const originalExecCommand = document.execCommand
+  document.execCommand = execCommand
+  document.addEventListener('contextmenu', openInputContextMenu, true)
+  const panel = render(<RemoteControlPanel />)
+  try {
+    channel.postMessage({
+      type: 'state',
+      state: {
+        enabled: true, savingToggle: false, configured: true, online: true,
+        pin: '', requests: [], controllers: [{ id: 'browser', label: '1', alias: '原别名' }], error: ''
+      }
+    } satisfies RemoteControlMessage)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '编辑浏览器别名' }))
+    const input = screen.getByRole('textbox', { name: '浏览器别名' })
+    fireEvent.change(input, { target: { value: '待保存的别名' } })
+    fireEvent.contextMenu(input, { button: 2 })
+    await user.click(screen.getByText('全选'))
+    expect(execCommand).toHaveBeenCalledWith('selectAll')
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('待保存的别名')
+    await user.click(screen.getByText('已授权浏览器'))
+    expect(input).not.toBeInTheDocument()
+  } finally {
+    window.dispatchEvent(new Event('resize'))
+    panel.unmount()
+    document.removeEventListener('contextmenu', openInputContextMenu, true)
+    document.execCommand = originalExecCommand
+    channel.close()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('开关状态在程序重启时恢复，关闭远控窗口时保持原连接', async () => {
   const sockets: PreviewSocket[] = []

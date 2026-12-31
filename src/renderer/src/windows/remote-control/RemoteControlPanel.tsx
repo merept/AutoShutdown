@@ -83,7 +83,9 @@ export default function RemoteControlPanel() {
     }
 
     function cancelOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !aliasEditor.current?.contains(event.target)) {
+      const target = event.target
+      if (target instanceof Element && target.closest('.input-context-menu')) return
+      if (target instanceof Node && !aliasEditor.current?.contains(target)) {
         cancelAlias()
       }
     }
