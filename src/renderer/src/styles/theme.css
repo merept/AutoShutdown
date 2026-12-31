@@ -60,19 +60,15 @@
 }
 
 .app-shell[data-window-material='acrylic'] {
-  --chrome-background: transparent;
-  --main-background: #f9fbfe;
-  --sidebar-divider: rgb(64 83 110 / 35%);
-  --menu-hover: rgb(255 255 255 / 36%);
-  --menu-selected: rgb(164 200 255 / 34%);
-  background: rgb(255 255 255 / var(--acrylic-opacity, 60%));
+  --acrylic-chrome: color-mix(in srgb, var(--chrome-background) var(--surface-opacity), transparent);
+  --acrylic-main: color-mix(in srgb, var(--main-background) var(--surface-opacity), transparent);
+  background: var(--acrylic-chrome);
 }
-.app-shell[data-window-material='acrylic'][data-app-theme='dark'] {
-  --main-background: #191f29;
-  --sidebar-divider: rgb(182 201 227 / 38%);
-  --menu-hover: rgb(204 222 251 / 14%);
-  --menu-selected: rgb(75 142 232 / 28%);
-  background: rgb(37 45 57 / var(--acrylic-opacity, 69%));
+.app-shell[data-window-material='acrylic'] :is(.titlebar, .app-sidebar) {
+  background: transparent;
+}
+.reminder-shell[data-window-material='acrylic'] {
+  background: var(--acrylic-main);
 }
 
 body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
@@ -95,17 +91,20 @@ body:has(.app-shell[data-app-theme='dark']) .ant-popover-container {
 }
 
 body:has([data-popup-material='acrylic']) {
-  --acrylic-popup-background: rgb(247 250 255 / 82%);
+  --surface-opacity: var(--acrylic-opacity, 60%);
+  --acrylic-popup-color: var(--ant-color-bg-elevated, #fff);
+  --acrylic-tooltip-color: var(--ant-color-bg-spotlight, rgb(0 0 0 / 85%));
+  --acrylic-popup-background: color-mix(in srgb, var(--acrylic-popup-color) var(--surface-opacity), transparent);
   --acrylic-popup-edge: rgb(99 122 154 / 28%);
-  --acrylic-popup-text: #262626;
   --acrylic-select-hover: rgb(224 235 250 / 56%);
   --acrylic-select-active: rgb(183 214 252 / 48%);
 }
 
 body:has([data-popup-material='acrylic'][data-app-theme='dark']) {
-  --acrylic-popup-background: rgb(38 47 60 / 84%);
+  --surface-opacity: var(--acrylic-opacity, 69%);
+  --acrylic-popup-color: var(--ant-color-bg-elevated, #1f1f1f);
+  --acrylic-tooltip-color: var(--ant-color-bg-spotlight, #424242);
   --acrylic-popup-edge: rgb(172 196 230 / 28%);
-  --acrylic-popup-text: #e7edf5;
   --acrylic-select-hover: rgb(146 177 221 / 19%);
   --acrylic-select-active: rgb(94 155 239 / 32%);
 }
@@ -158,9 +157,14 @@ body:has([data-popup-material='acrylic']) :is(
 }
 
 body:has([data-popup-material='acrylic']) :is(.ant-popover, .ant-tooltip) {
+  --ant-popover-arrow-background-color: var(--acrylic-popup-background);
   --ant-tooltip-arrow-background-color: var(--acrylic-popup-background);
-  --ant-tooltip-overlay-color: var(--acrylic-popup-text);
   filter: none;
+}
+
+body:has([data-popup-material='acrylic']) .ant-tooltip {
+  --acrylic-popup-color: var(--acrylic-tooltip-color);
+  --acrylic-popup-background: color-mix(in srgb, var(--acrylic-popup-color) var(--surface-opacity), transparent);
 }
 
 body :is(
@@ -283,12 +287,8 @@ body:has([data-popup-material='acrylic'])
 }
 
 body:has([data-popup-material='acrylic']) .input-context-menu {
-  --acrylic-popup-background: rgb(247 250 255 / 62%);
-  backdrop-filter: blur(16px) saturate(155%);
-}
-
-body:has([data-popup-material='acrylic'][data-app-theme='dark']) .input-context-menu {
-  --acrylic-popup-background: rgb(38 47 60 / 68%);
+  --acrylic-popup-background: color-mix(in srgb, var(--input-menu-background) var(--surface-opacity), transparent);
+  backdrop-filter: blur(16px) saturate(135%);
 }
 
 @media (prefers-reduced-motion: reduce) {

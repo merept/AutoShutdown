@@ -130,10 +130,13 @@ it('外观设置后台保存时保持可交互，不透明度只在滑动结束�
   await act(async () => finishTheme())
   await act(async () => finishMaterial())
   expect(shell).toHaveAttribute('data-window-material', 'acrylic')
+  expect(document.documentElement.style.getPropertyValue('--acrylic-opacity')).toBe('')
 
   fireEvent.keyDown(slider, { key: 'End', keyCode: 35 })
   expect(slider).toHaveAttribute('aria-valuenow', '100')
-  expect(shell.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
+  expect(document.documentElement.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
+  expect(shell).toHaveAttribute('data-window-material', 'acrylic')
+  expect(shell).toHaveAttribute('data-popup-material', 'acrylic')
   expect(api.setAcrylicOpacity).not.toHaveBeenCalled()
   fireEvent.keyUp(slider, { key: 'End', keyCode: 35 })
   await waitFor(() => expect(api.setAcrylicOpacity).toHaveBeenCalledWith(100))
@@ -141,7 +144,7 @@ it('外观设置后台保存时保持可交互，不透明度只在滑动结束�
   expect(theme).toBeEnabled()
   expect(material).toBeEnabled()
   await act(async () => finishOpacity())
-  expect(shell.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
+  expect(document.documentElement.style.getPropertyValue('--acrylic-opacity')).toBe('100%')
 })
 
 it('从侧栏顶部切换折叠并通过图标导航', async () => {

@@ -7,7 +7,7 @@ import type { AppTheme, WindowMaterial } from '../../../../shared/contracts'
 import { remoteControlChannel } from '@/windows/remote-control/remote-control-channel'
 import TitleBar from '@/components/layout/TitleBar'
 import RemotePairingCode from './RemotePairingCode'
-import { acrylicStyle } from '@/utils/acrylic'
+import { useAcrylicOpacity } from '@/utils/acrylic'
 import '@/styles/remote-control.css'
 import type { RemoteControlAction, RemoteControlMessage, RemoteControlState } from '@/types/remote-control'
 
@@ -25,6 +25,7 @@ export default function RemoteControlPanel() {
   const [appTheme, setAppTheme] = useState<AppTheme>('system')
   const [material, setMaterial] = useState<WindowMaterial>('solid')
   const [opacity, setOpacity] = useState<number | null>()
+  useAcrylicOpacity(opacity)
   const [systemDark, setSystemDark] = useState(() => matchMedia(colorScheme).matches)
   const dark = appTheme === 'dark' || (appTheme === 'system' && systemDark)
 
@@ -116,7 +117,6 @@ export default function RemoteControlPanel() {
         data-app-theme={dark ? 'dark' : 'light'}
         data-window-material={material}
         data-popup-material={material}
-        style={acrylicStyle(opacity)}
       >
         <TitleBar
           title="远程控制"

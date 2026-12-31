@@ -1,6 +1,14 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect } from 'react'
 
-export function acrylicStyle(opacity?: number | null): CSSProperties | undefined {
-  if (opacity == null) return undefined
-  return { '--acrylic-opacity': `${opacity}%` } as CSSProperties
+export function useAcrylicOpacity(opacity?: number | null) {
+  useLayoutEffect(() => {
+    if (opacity == null) return
+
+    // Ant Design popups and the input context menu are mounted outside the app shell.
+    const rootStyle = document.documentElement.style
+    rootStyle.setProperty('--acrylic-opacity', `${opacity}%`)
+    return () => {
+      rootStyle.removeProperty('--acrylic-opacity')
+    }
+  }, [opacity])
 }

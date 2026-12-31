@@ -13,7 +13,7 @@ import SettingsPanel from '@/components/settings/SettingsPanel'
 import Sidebar from '@/components/layout/Sidebar'
 import TitleBar from '@/components/layout/TitleBar'
 import type { RemoteConnectionStatus } from '@/types/layout'
-import { acrylicStyle } from '@/utils/acrylic'
+import { useAcrylicOpacity } from '@/utils/acrylic'
 import { powerChoices, powerLabel, supportsPowerAction } from '@/utils/powerAction'
 import { durationInSeconds } from '@/utils/scheduleTime'
 import type { PendingSchedule, StablePreference } from '@/types/app'
@@ -386,6 +386,8 @@ export default function App({ remoteConnection }: { remoteConnection?: RemoteCon
   const collapsed = (preferenceDraft.sidebarMode ?? snapshot?.preferences.sidebarMode) === 'collapsed'
   const selectedTheme = preferenceDraft.appTheme ?? snapshot?.preferences.appTheme ?? 'system'
   const opacity = opacityPreview ?? preferenceDraft.acrylicOpacity ?? snapshot?.preferences.acrylicOpacity
+  const material = snapshot?.preferences.windowMaterial ?? 'solid'
+  useAcrylicOpacity(opacity)
   const dark = selectedTheme === 'system' ? systemDark : selectedTheme === 'dark'
   const updateNotes = availableUpdate?.notes
   const taskWarning = activeTask?.status === 'error' || activeTask?.status === 'missed' || activeTask?.status === 'skipped'
@@ -444,9 +446,8 @@ export default function App({ remoteConnection }: { remoteConnection?: RemoteCon
       <div
         className="app-shell flex min-h-screen flex-col"
         data-app-theme={dark ? 'dark' : 'light'}
-        data-window-material={snapshot?.preferences.windowMaterial ?? 'solid'}
-        data-popup-material={snapshot?.preferences.windowMaterial ?? 'solid'}
-        style={acrylicStyle(opacity)}
+        data-window-material={material}
+        data-popup-material={material}
       >
         <TitleBar
           remoteConnection={remoteConnection}
