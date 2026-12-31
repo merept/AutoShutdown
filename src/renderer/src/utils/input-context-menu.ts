@@ -1,4 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { CopyOutlined, DeleteOutlined, ScissorOutlined, SelectOutlined, SnippetsOutlined } from '@ant-design/icons'
+import { createElement } from 'react'
+import { createPortal } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 
 const textInputTypes = ['text', 'search', 'tel', 'url', 'email', 'password', 'number']
 
@@ -35,6 +39,7 @@ export function openInputContextMenu(event: MouseEvent) {
 
   const controller = new AbortController()
   const { signal } = controller
+  const iconRoot = createRoot(document.createDocumentFragment())
 
   function close() {
     if (signal.aborted) return
@@ -42,7 +47,10 @@ export function openInputContextMenu(event: MouseEvent) {
     closeCurrentMenu = undefined
     menu.dataset.closing = 'true'
     const motion = menu.getAnimations?.() ?? []
-    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => layer.remove())
+    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
+      iconRoot.unmount()
+      layer.remove()
+    })
   }
 
   function restoreInputFocus() {
@@ -54,18 +62,22 @@ export function openInputContextMenu(event: MouseEvent) {
   const canCopy = !(input instanceof HTMLInputElement && input.type === 'password')
   const hasSelection = input.selectionStart === null || input.selectionStart !== input.selectionEnd
   const actions = [
-    { label: '剪切', command: 'cut', disabled: input.readOnly || !canCopy || !hasSelection },
-    { label: '复制', command: 'copy', disabled: !canCopy || !hasSelection },
-    { label: '粘贴', command: 'paste', disabled: input.readOnly || !isTauri() },
-    { label: '全选', command: 'selectAll', disabled: !input.value }
+    { label: '剪切', command: 'cut', icon: ScissorOutlined, disabled: input.readOnly || !canCopy || !hasSelection },
+    { label: '复制', command: 'copy', icon: CopyOutlined, disabled: !canCopy || !hasSelection },
+    { label: '粘贴', command: 'paste', icon: SnippetsOutlined, disabled: input.readOnly || !isTauri() },
+    { label: '删除', command: 'delete', icon: DeleteOutlined, disabled: input.readOnly || input.selectionStart === null || !hasSelection },
+    { label: '全选', command: 'selectAll', icon: SelectOutlined, disabled: !input.value }
   ]
 
-  const buttons = actions.map(({ label, command, disabled }) => {
+  const icons = actions.map(({ label, command, icon, disabled }) => {
     const button = document.createElement('button')
     button.type = 'button'
     button.tabIndex = -1
     button.setAttribute('role', 'menuitem')
-    button.textContent = label
+    const iconSlot = document.createElement('span')
+    iconSlot.className = 'input-context-menu-icon'
+    iconSlot.setAttribute('aria-hidden', 'true')
+    button.append(iconSlot, label)
     button.disabled = disabled
     button.addEventListener('click', async () => {
       if (signal.aborted) return
@@ -92,8 +104,10 @@ export function openInputContextMenu(event: MouseEvent) {
       close()
     })
     menu.append(button)
-    return button
-  }).filter(button => !button.disabled)
+    return createPortal(createElement(icon), iconSlot, command)
+  })
+  iconRoot.render(icons)
+  const buttons = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
 
   menu.append(status)
   layer.append(menu)
