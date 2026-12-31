@@ -253,7 +253,7 @@ async fn run_cli_pairing(app: &AppHandle, action: PairingAction, deadline: Insta
         return Reply::error("RESULT_UNKNOWN", "服务端未返回完整的配对结果。");
     };
     let message = match action {
-        PairingAction::Open => {
+        PairingAction::Open | PairingAction::SessionOpen => {
             let Some(pin) = data["pin"].as_str() else {
                 return Reply::error("RESULT_UNKNOWN", "服务端未返回配对 PIN。");
             };
@@ -265,7 +265,7 @@ async fn run_cli_pairing(app: &AppHandle, action: PairingAction, deadline: Insta
             data["link"] = json!(link);
             message
         }
-        PairingAction::Pending => {
+        PairingAction::Pending | PairingAction::SessionPending { .. } => {
             let Some(requests) = data["requests"].as_array() else {
                 return Reply::error("RESULT_UNKNOWN", "服务端未返回配对请求列表。");
             };
@@ -290,8 +290,8 @@ async fn run_cli_pairing(app: &AppHandle, action: PairingAction, deadline: Insta
                     .collect::<Vec<_>>().join("\n")
             }
         }
-        PairingAction::Approve { .. } => "已批准配对请求。".into(),
-        PairingAction::Reject { .. } => "已拒绝配对请求。".into(),
+        PairingAction::Approve { .. } | PairingAction::SessionApprove { .. } => "已批准配对请求。".into(),
+        PairingAction::Reject { .. } | PairingAction::SessionReject { .. } => "已拒绝配对请求。".into(),
         PairingAction::Rename { .. } => "已更新浏览器别名。".into(),
         PairingAction::Revoke { .. } => "已撤销浏览器的控制权限。".into(),
     };

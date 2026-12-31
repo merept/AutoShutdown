@@ -167,6 +167,7 @@ pub(super) const PAIR: &str = "\
 管理浏览器与本机的配对。操作前需要启用远控并连接服务端。
 
 命令
+  interactive         在终端生成 PIN、等待请求并确认
   open                生成新的配对 PIN 和链接
   pending             列出待确认的配对请求
   approve <请求ID>    批准指定请求
@@ -174,6 +175,15 @@ pub(super) const PAIR: &str = "\
 
 选项
   --json              加在命令末尾，以 JSON 输出结果
+  -h, --help          显示此帮助";
+
+pub(super) const PAIR_INTERACTIVE: &str = "\
+用法  autoshutdown-cli remote pair interactive
+
+生成本次会话的 PIN 和链接。浏览器提交 PIN 后，在同一个终端批准或拒绝请求。
+需要支持配对会话的服务端版本。按 Ctrl+C 可退出，未使用的 PIN 会按原有效期过期。
+
+选项
   -h, --help          显示此帮助";
 
 pub(super) const PAIR_OPEN: &str = "\

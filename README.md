@@ -138,6 +138,20 @@ autoshutdown-cli remote status
 
 配对前先确认本机远控已启用、连接已建立，并使用支持 CLI 配对的服务端版本。可按[自部署远程控制](#自部署远程控制)中的版本对应关系更新服务端。
 
+在终端运行交互式配对命令，可以在同一次运行中生成 PIN、等待请求并确认授权。
+
+```powershell
+autoshutdown-cli remote pair interactive
+```
+
+1. 在要授权的浏览器中打开 CLI 给出的配对链接，或在远控网页输入 PIN。终端会显示 PIN 的实时剩余有效期。
+2. 浏览器提交 PIN 后，终端会显示本次会话的浏览器标识和请求倒计时。核对后输入 `y` 批准、`n` 拒绝，或直接回车退出。也可以按 Ctrl+C 退出。
+3. 批准成功后，浏览器的设备列表会出现这台电脑。
+
+交互式配对需要支持配对会话的服务端。旧服务端会返回 `REMOTE_PAIRING_UNSUPPORTED` 并提示更新。新版服务端生成新 PIN 时也会作废本机上一轮尚未确认的请求。
+
+需要脚本调用或分步操作时，可以使用以下命令。
+
 | 命令 | 行为 |
 | --- | --- |
 | `remote pair open` | 生成新的 8 位 PIN 和配对链接。PIN 有效期为 120 秒，生成新 PIN 会使旧 PIN 失效。 |
@@ -178,7 +192,7 @@ autoshutdown-cli remote controllers revoke $browserId
 
 ### 输出、退出码与脚本调用
 
-默认输出可读的文本，失败消息写入标准错误。各执行命令都支持在末尾添加 `--json`，将结果以 JSON 写入标准输出。结果包含 `ok`、`code`、`message`，成功时还包含 `data`。例如应用未运行时执行顶层 `status --json` 会返回 `APP_STOPPED`，退出码为 `0`。
+默认输出可读的文本，失败消息写入标准错误。`remote pair interactive` 需要终端输入，不支持 `--json`。其他执行命令可在末尾添加 `--json`，将结果以 JSON 写入标准输出。结果包含 `ok`、`code`、`message`，成功时还包含 `data`。例如应用未运行时执行顶层 `status --json` 会返回 `APP_STOPPED`，退出码为 `0`。
 
 | 远控命令 | `data` 字段 |
 | --- | --- |

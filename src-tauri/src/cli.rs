@@ -14,6 +14,7 @@ pub use pipe::{endpoint, serve};
 pub enum Invocation {
     Help(&'static str),
     Version,
+    InteractivePairing,
     Run { operation: Operation, json: bool, notify: bool },
 }
 
@@ -45,6 +46,10 @@ pub enum PairingAction {
     Pending,
     Approve { id: String },
     Reject { id: String },
+    SessionOpen,
+    SessionPending { #[serde(rename = "sessionId")] session_id: String },
+    SessionApprove { id: String, #[serde(rename = "sessionId")] session_id: String },
+    SessionReject { id: String, #[serde(rename = "sessionId")] session_id: String },
     List,
     Rename { id: String, alias: String },
     Revoke { id: String },
@@ -111,6 +116,7 @@ where
             ["pair"] | ["pair", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR)),
             ["controllers"] | ["controllers", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS)),
             ["pair", "open", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_OPEN)),
+            ["pair", "interactive", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_INTERACTIVE)),
             ["pair", "pending", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_PENDING)),
             ["pair", "approve", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_APPROVE)),
             ["pair", "reject", "--help" | "-h"] => return Ok(Invocation::Help(help::PAIR_REJECT)),
@@ -118,6 +124,12 @@ where
             ["controllers", "rename", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS_RENAME)),
             ["controllers", "revoke", "--help" | "-h"] => return Ok(Invocation::Help(help::CONTROLLERS_REVOKE)),
             ["pair", "open"] => RemoteAction::Pairing { request: PairingAction::Open },
+            ["pair", "interactive"] => {
+                if json {
+                    return Err("交互式配对需要在终端确认，不支持 --json。".into());
+                }
+                return Ok(Invocation::InteractivePairing);
+            }
             ["pair", "pending"] => RemoteAction::Pairing { request: PairingAction::Pending },
             ["pair", "approve", id] if valid_pairing_id(id) => {
                 RemoteAction::Pairing { request: PairingAction::Approve { id: (*id).into() } }

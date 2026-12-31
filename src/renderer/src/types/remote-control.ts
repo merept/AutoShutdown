@@ -3,8 +3,9 @@ export type RemoteControlState = {
   savingToggle: boolean
   configured: boolean
   online: boolean
+  pairingSupported: boolean
   pin: string
-  requests: { id: string; browser: string }[]
+  requests: { id: string; browser: string; remainingSeconds: number }[]
   controllers: { id: string; label: string; alias?: string }[]
   error: string
 }

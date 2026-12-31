@@ -20,8 +20,11 @@ export default function RemoteControlService({ children }: {
   const [savingToggle, setSavingToggle] = useState(false)
   const pendingToggle = useRef<symbol | null>(null)
   const [online, setOnline] = useState(false)
+  const [pairingSupported, setPairingSupported] = useState(false)
   const [pin, setPin] = useState('')
   const [requests, setRequests] = useState<RemoteControlState['requests']>([])
+  const sessionId = useRef('')
+  const pendingOpen = useRef('')
   const [controllers, setControllers] = useState<RemoteControlState['controllers']>([])
   const [error, setError] = useState('')
   const send = useRef<Send | null>(null)
@@ -39,6 +42,22 @@ export default function RemoteControlService({ children }: {
     const expiration = setTimeout(() => setPin(''), 120_000)
     return () => clearTimeout(expiration)
   }, [pin])
+
+  useEffect(() => {
+    const request = requests[0]
+    if (!request) return
+
+    const expiration = setTimeout(() => {
+      setRequests(previous => previous.filter(item => item.id !== request.id))
+    }, request.remainingSeconds * 1000)
+    return () => clearTimeout(expiration)
+  }, [requests])
+
+  function clearPairing() {
+    sessionId.current = ''
+    setPin('')
+    setRequests([])
+  }
 
   useEffect(() => {
     if (!enabled || !address) return
@@ -97,28 +116,39 @@ export default function RemoteControlService({ children }: {
             reportedDisconnect = false
             logRemoteEvent('connected')
             setOnline(true)
+            setPairingSupported(message.pairSessions === true)
             setError('')
             refresh()
             send.current?.({ type: 'pair.list' })
-            cliPairing.connect(address, message.pairCli === true, payload => send.current?.(payload))
+            cliPairing.connect(address, message.pairCli === true, message.pairSessions === true, payload => send.current?.(payload))
             break
           case 'snapshot.request':
             refresh(message.id)
             break
           case 'pair.code':
+            if (!pendingOpen.current || message.openId !== pendingOpen.current || !message.sessionId) break
+            pendingOpen.current = ''
+            sessionId.current = message.sessionId
             logRemoteEvent('pair_code_opened')
             setPin(message.pin)
             break
           case 'pair.pin-cleared':
-            setPin('')
+            clearPairing()
             break
           case 'pair.request':
+            if (!sessionId.current || message.sessionId !== sessionId.current) break
             logRemoteEvent('pair_requested')
             setPin('')
-            setRequests(previous => [...previous, { id: message.id, browser: message.browser }])
+            setRequests([{ id: message.id, browser: message.browser, remainingSeconds: message.remainingSeconds }])
             break
           case 'pair.resolved':
+            if (!sessionId.current || message.sessionId !== sessionId.current) break
             setRequests(previous => previous.filter(item => item.id !== message.id))
+            if (message.ok === true) {
+              logRemoteEvent(message.accepted ? 'pair_approved' : 'pair_denied')
+            } else {
+              setError('配对请求已过期或被新的 PIN 替换，请重新配对。')
+            }
             break
           case 'pair.result':
             cliPairing.finish(message.requestId, {
@@ -163,8 +193,9 @@ export default function RemoteControlService({ children }: {
         ready = false
         cliPairing.disconnect()
         setOnline(false)
-        setPin('')
-        setRequests([])
+        setPairingSupported(false)
+        pendingOpen.current = ''
+        clearPairing()
         setControllers([])
         setError('远控服务连接已断开，正在重试。')
         retry = setTimeout(() => connect(identity), 2500)
@@ -205,8 +236,9 @@ export default function RemoteControlService({ children }: {
 
   function toggle(next: boolean) {
     setOnline(false)
-    setPin('')
-    setRequests([])
+    setPairingSupported(false)
+    pendingOpen.current = ''
+    clearPairing()
     setControllers([])
     setError('')
     setEnabled(next)
@@ -233,12 +265,6 @@ export default function RemoteControlService({ children }: {
     }
   }
 
-  function decide(id: string, accepted: boolean) {
-    send.current?.({ type: 'pair.decide', id, accepted })
-    logRemoteEvent(accepted ? 'pair_approved' : 'pair_denied')
-    setRequests(previous => previous.filter(item => item.id !== id))
-  }
-
   const channel = useRef<BroadcastChannel | null>(null)
   const applyCliSettings = useEffectEvent((settings: { address: string; enabled: boolean }) => {
     if (address === settings.address && enabled === settings.enabled && !pendingToggle.current) return
@@ -252,7 +278,7 @@ export default function RemoteControlService({ children }: {
     switch (message.type) {
       case 'get':
         channel.current?.postMessage({
-          type: 'state', state: { configured, enabled, savingToggle, online, pin, requests, controllers, error }
+          type: 'state', state: { configured, enabled, savingToggle, online, pairingSupported, pin, requests, controllers, error }
         } satisfies RemoteControlMessage)
         break
       case 'toggle':
@@ -270,6 +296,13 @@ export default function RemoteControlService({ children }: {
         }
         break
       case 'pair.open':
+        if (online && pairingSupported) {
+          clearPairing()
+          setError('')
+          pendingOpen.current = crypto.randomUUID()
+          send.current?.({ type: 'pair.open', scoped: true, openId: pendingOpen.current })
+        }
+        break
       case 'pair.rename':
       case 'pair.revoke':
         if (online) {
@@ -280,8 +313,9 @@ export default function RemoteControlService({ children }: {
         }
         break
       case 'pair.decide':
-        if (online && requests.some(request => request.id === message.id)) {
-          decide(message.id, message.accepted)
+        if (online && sessionId.current && requests.some(request => request.id === message.id)) {
+          send.current?.({ ...message, sessionId: sessionId.current })
+          setRequests(previous => previous.filter(request => request.id !== message.id))
         }
         break
     }
@@ -346,9 +380,9 @@ export default function RemoteControlService({ children }: {
 
   useEffect(() => {
     channel.current?.postMessage({
-      type: 'state', state: { configured, enabled, savingToggle, online, pin, requests, controllers, error }
+      type: 'state', state: { configured, enabled, savingToggle, online, pairingSupported, pin, requests, controllers, error }
     } satisfies RemoteControlMessage)
-  }, [configured, enabled, savingToggle, online, pin, requests, controllers, error])
+  }, [configured, enabled, savingToggle, online, pairingSupported, pin, requests, controllers, error])
 
   const status = configured ? (connected ? 'connected' : 'disconnected') : 'unconfigured'
   return children?.(status) ?? null

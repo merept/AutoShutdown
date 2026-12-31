@@ -48,6 +48,7 @@ fn returns_contextual_help_without_executing_commands() {
         ("remote server set", help::REMOTE_SERVER_SET),
         ("remote server clear", help::REMOTE_SERVER_CLEAR),
         ("remote pair", help::PAIR),
+        ("remote pair interactive", help::PAIR_INTERACTIVE),
         ("remote pair open", help::PAIR_OPEN),
         ("remote pair pending", help::PAIR_PENDING),
         ("remote pair approve", help::PAIR_APPROVE),
@@ -67,6 +68,12 @@ fn parses_cli_pairing_actions_and_validates_ids() {
     use super::{PairingAction, RemoteAction};
 
     let id = "81d7089d-ef78-41f5-8f92-6b3631c6652a";
+    assert!(matches!(parse(["remote", "pair", "interactive"]).unwrap(), Invocation::InteractivePairing));
+    assert!(parse(["remote", "pair", "interactive", "--json"]).is_err());
+    assert_eq!(
+        serde_json::to_value(PairingAction::SessionApprove { id: id.into(), session_id: "session".into() }).unwrap(),
+        serde_json::json!({ "operation": "session_approve", "id": id, "sessionId": "session" })
+    );
     assert!(matches!(parse(["remote", "pair", "open", "--json"]).unwrap(), Invocation::Run {
         operation: Operation::Remote { action: RemoteAction::Pairing { request: PairingAction::Open } }, json: true, ..
     }));

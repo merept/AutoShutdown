@@ -19,8 +19,8 @@ export default function RemoteControlPanel() {
   const [state, setState] = useState<RemoteControlState | null>(null)
   const [windowError, setWindowError] = useState('')
   const channel = useRef<BroadcastChannel | null>(null)
-  const { configured, enabled, savingToggle, online, pin, requests, controllers, error } = state ?? {
-    configured: false, enabled: false, savingToggle: false, online: false, pin: '', requests: [], controllers: [], error: ''
+  const { configured, enabled, savingToggle, online, pairingSupported, pin, requests, controllers, error } = state ?? {
+    configured: false, enabled: false, savingToggle: false, online: false, pairingSupported: false, pin: '', requests: [], controllers: [], error: ''
   }
   const [appTheme, setAppTheme] = useState<AppTheme>('system')
   const [material, setMaterial] = useState<WindowMaterial>('solid')
@@ -152,13 +152,15 @@ export default function RemoteControlPanel() {
               size="small"
               type={pin ? 'default' : 'primary'}
               icon={<KeyOutlined />}
-              disabled={!online}
+              disabled={!online || !pairingSupported}
               onClick={() => send({ type: 'pair.open' })}
             >
               {pin ? '重新生成 PIN' : '生成配对 PIN'}
             </Button>
           }>
-            {pin ? (
+            {online && !pairingSupported ? (
+              <Alert type="warning" showIcon title="设备配对需要支持配对会话的服务端版本，请更新远控服务端。" />
+            ) : pin ? (
               <RemotePairingCode key={pin} pin={pin} onError={setWindowError} />
             ) : requests.length === 0 && (
               <Typography.Text type="secondary">

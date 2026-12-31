@@ -27,7 +27,7 @@ export function createCliPairing() {
     timer: ReturnType<typeof setTimeout>
     sent: boolean
   }>()
-  let connection: { address: string; supported: boolean; send: Send } | undefined
+  let connection: { address: string; supported: boolean; sessions: boolean; send: Send } | undefined
 
   function finish(requestId: string, result: CliReply) {
     const pending = requests.get(requestId)
@@ -43,6 +43,8 @@ export function createCliPairing() {
       if (pending.sent) continue
       if (pending.request.address !== connection.address) {
         finish(requestId, { ok: false, code: 'REMOTE_SETTINGS_CHANGED', message: '远控服务端地址已更改，请重试。' })
+      } else if (String(pending.request.action.operation).startsWith('session_') && !connection.sessions) {
+        finish(requestId, { ok: false, code: 'REMOTE_PAIRING_UNSUPPORTED', message: '交互式配对需要支持配对会话的服务端版本，请更新远控服务端。' })
       } else if (!connection.supported) {
         finish(requestId, { ok: false, code: 'REMOTE_PAIRING_UNSUPPORTED', message: '服务端版本不支持 CLI 配对管理，请更新远控服务端。' })
       } else {
@@ -66,8 +68,8 @@ export function createCliPairing() {
       dispatch()
     },
 
-    connect(address: string, supported: boolean, send: Send) {
-      connection = { address, supported, send }
+    connect(address: string, supported: boolean, sessions: boolean, send: Send) {
+      connection = { address, supported, sessions, send }
       dispatch()
     },
 

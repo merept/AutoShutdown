@@ -3,6 +3,7 @@ use std::process::ExitCode;
 use auto_shutdown::cli::{execute, parse, Invocation, Reply};
 
 mod path_registration;
+mod interactive_pairing;
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(Invocation::Run { operation, json, notify }) => (execute(operation, notify), json),
+        Ok(Invocation::InteractivePairing) => (interactive_pairing::run(), false),
         Err(error) => (Reply::error("INVALID_ARGUMENT", error), args.iter().any(|arg| arg == "--json")),
     };
     if json {

@@ -772,6 +772,9 @@ fn run_shortcut(mut args: Vec<String>) -> u8 {
             cli::execute(operation, !dialog)
         }
         Ok(cli::Invocation::Help(text)) => cli::Reply::error("INVALID_ARGUMENT", text),
+        Ok(cli::Invocation::InteractivePairing) => {
+            cli::Reply::error("INVALID_ARGUMENT", "请在终端使用 autoshutdown-cli remote pair interactive。")
+        }
         Ok(cli::Invocation::Version) => {
             dialog = true;
             cli::Reply::success("VERSION", env!("CARGO_PKG_VERSION"), serde_json::Value::Null)
