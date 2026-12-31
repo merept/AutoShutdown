@@ -37,6 +37,8 @@
 .schedule-menu-item .anticon {
   flex: none;
   font-size: 16px;
+  scale: 1;
+  transition: scale 150ms ease-out;
 }
 .schedule-menu-item.sidebar-toggle {
   width: 40px;
@@ -54,7 +56,8 @@
   transition-delay: 0ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  .schedule-menu-label {
+  .schedule-menu-label,
+  .schedule-menu-item .anticon {
     transition: none;
   }
 }
@@ -63,11 +66,11 @@
   background: var(--menu-selected);
   font-weight: 600;
 }
-.schedule-menu-item:hover:not(:disabled) {
-  background: var(--menu-hover);
+.schedule-menu-item:hover:not(:disabled) .anticon {
+  scale: 1.15;
 }
-.schedule-menu-item:active:not(:disabled) {
-  background: var(--menu-selected);
+.schedule-menu-item:active:not(:disabled) .anticon {
+  scale: 0.9;
 }
 .schedule-menu-item[aria-pressed='true']::before {
   position: absolute;
