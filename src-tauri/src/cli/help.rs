@@ -141,14 +141,16 @@ pub(super) const REMOTE_SERVER_SET: &str = "\
 验证并保存远控服务端地址。地址实际更改后会关闭本机远控，请按需重新启用。
 
 参数
-  <地址>              HTTPS 或 WSS 服务地址，可填服务根地址或 /device 地址
+  <地址>              域名、域名加端口，或 HTTPS / WSS 地址。省略协议时默认使用 WSS
+                      可填写服务根地址或 /device 地址
 
 选项
   --json              以 JSON 输出结果
   -h, --help          显示此帮助
 
 示例
-  autoshutdown-cli remote server set https://remote.example.com";
+  autoshutdown-cli remote server set remote.example.com
+  autoshutdown-cli remote server set remote.example.com:8443";
 
 pub(super) const REMOTE_SERVER_CLEAR: &str = "\
 用法  autoshutdown-cli remote server clear [选项]

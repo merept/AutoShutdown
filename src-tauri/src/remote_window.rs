@@ -49,7 +49,13 @@ pub fn normalize_remote_server_address(address: String) -> Result<String, String
     if address.is_empty() {
         return Ok(String::new());
     }
-    let mut url = Url::parse(address).map_err(|_| "请输入完整的服务端地址。")?;
+    let mut url = if address.contains("://") {
+        Url::parse(address)
+    } else if address.starts_with(['/', '\\']) {
+        return Err("请输入服务端域名或地址，例如 remote.example.com:8443。".into());
+    } else {
+        Url::parse(&format!("wss://{address}"))
+    }.map_err(|_| "请输入服务端域名或地址，例如 remote.example.com:8443。")?;
     let scheme = match url.scheme() {
         "https" | "wss" => "wss",
         "http" | "ws" if tauri::is_dev() && !cfg!(feature = "real-shutdown")
@@ -441,7 +447,33 @@ pub fn close_remote_window(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::pairing_link;
+    use super::{normalize_remote_server_address, pairing_link};
+
+    #[test]
+    fn accepts_bare_server_names_and_ports_as_wss() {
+        for (input, expected) in [
+            (" remote.example.test ", "wss://remote.example.test/device"),
+            ("remote.example.test:8443", "wss://remote.example.test:8443/device"),
+            ("remote.example.test:8443/device", "wss://remote.example.test:8443/device"),
+            ("https://remote.example.test", "wss://remote.example.test/device"),
+            ("wss://remote.example.test/device", "wss://remote.example.test/device"),
+            ("", ""),
+        ] {
+            assert_eq!(normalize_remote_server_address(input.into()).unwrap(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn still_rejects_unsupported_addresses() {
+        for input in [
+            "http://remote.example.test", "ws://remote.example.test", "ftp://remote.example.test",
+            "//remote.example.test", "remote.example.test:invalid", "remote.example.test:70000",
+            "user@remote.example.test", "remote.example.test/other", "remote.example.test?pin=1",
+            "remote.example.test/#pairing",
+        ] {
+            assert!(normalize_remote_server_address(input.into()).is_err(), "{input}");
+        }
+    }
 
     #[test]
     fn pairing_link_uses_the_web_origin_and_preserves_pin_digits() {

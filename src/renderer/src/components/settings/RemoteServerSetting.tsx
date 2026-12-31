@@ -69,7 +69,7 @@ export default function RemoteServerSetting() {
     <section className="settings-row" aria-labelledby="remote-settings-heading">
       <h2 id="remote-settings-heading">远程控制</h2>
       <p>
-        部署远控后填写服务端地址，留空时可关闭远控。{' '}
+        可填写域名或域名加端口，省略协议时默认使用 WSS。留空可关闭远控。{' '}
         <a className="remote-settings-guide" href={deploymentGuide} onClick={event => {
           event.preventDefault()
           void invoke('open_remote_deployment_guide').catch(() => {
@@ -80,7 +80,7 @@ export default function RemoteServerSetting() {
       <div className="settings-options">
         <Input
           aria-label="远控服务端地址"
-          placeholder="https://remote.example.com"
+          placeholder="remote.example.com 或 remote.example.com:8443"
           value={draft}
           disabled={saved === undefined}
           readOnly={saving}
